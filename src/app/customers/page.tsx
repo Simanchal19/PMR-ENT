@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { 
   getCustomers, 
   saveCustomers, 
@@ -732,9 +733,18 @@ export default function CustomersPage() {
                     </button>
                   </div>
 
-                  {/* Action Buttons: Print, PDF, Excel */}
+                  {/* Action Buttons: Receive Payment, Print, PDF, Excel */}
                   {ledgerTab === "statement" && (
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+                      <Link
+                        href={`/payments?customer=${selectedCustomer.id}`}
+                        title="Record a payment received from this customer"
+                        className="flex-1 sm:flex-initial flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition-colors shadow-sm"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        <span>Receive Payment</span>
+                      </Link>
+
                       <button
                         type="button"
                         onClick={handlePrint}

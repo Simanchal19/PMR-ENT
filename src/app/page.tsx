@@ -35,12 +35,28 @@ import {
   calculateCustomerOutstanding,
   calculatePurchaseMetrics,
   calculateInventoryStock,
+  getCustomers,
+  getBills,
+  getPurchaseBills,
+  getPayments,
+  getSupplierPayments,
+  getBusinessProfile,
   SalesBreakdown,
   CollectionsBreakdown,
   OutstandingSummary,
   PurchaseSummaryMetrics,
 } from "@/lib/storage";
-import { Bill, BillCategory, DashboardMetrics } from "@/lib/types";
+import {
+  Bill,
+  BillCategory,
+  BusinessProfile,
+  Customer,
+  DashboardMetrics,
+  Payment,
+  PurchaseBill,
+  SupplierPayment,
+} from "@/lib/types";
+import DashboardQuickSearch from "@/components/dashboard/DashboardQuickSearch";
 
 const DASHBOARD_CATEGORIES: {
   id: BillCategory;
@@ -171,6 +187,20 @@ export default function DashboardPage() {
     totalInventoryValue: number;
   } | null>(null);
   const [recentBills, setRecentBills] = useState<Bill[]>([]);
+  const [searchCustomers, setSearchCustomers] = useState<Customer[]>([]);
+  const [searchBills, setSearchBills] = useState<Bill[]>([]);
+  const [searchPurchaseBills, setSearchPurchaseBills] = useState<PurchaseBill[]>([]);
+  const [searchPayments, setSearchPayments] = useState<Payment[]>([]);
+  const [searchSupplierPayments, setSearchSupplierPayments] = useState<SupplierPayment[]>([]);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
+    name: "THE PRAMOD MAHARAJ ENTERPRISES",
+    shortName: "TPM",
+    tagline: "Building Materials, Cement, Steel & Electricals ERP",
+    gstin: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
 
   // Reporting period (shared by every dashboard section and passed on to the reports)
   const [preset, setPreset] = useState<PeriodPreset>("all");
@@ -203,6 +233,12 @@ export default function DashboardPage() {
       setOutstanding(calculateCustomerOutstanding(period.asOfDate));
       setPurchaseMetrics(calculatePurchaseMetrics(dateFilter));
       setStockSummary(calculateInventoryStock());
+      setSearchCustomers(getCustomers());
+      setSearchBills(getBills());
+      setSearchPurchaseBills(getPurchaseBills());
+      setSearchPayments(getPayments());
+      setSearchSupplierPayments(getSupplierPayments());
+      setBusinessProfile(getBusinessProfile());
 
       const filteredBills = s.bills;
 
@@ -343,14 +379,25 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Active reporting period + outstanding as-of date */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 -mt-1 sm:-mt-2 text-[11px] sm:text-xs text-slate-500">
-        <span>
-          Reporting period: <strong className="text-slate-800">{period.label}</strong>
-        </span>
-        <span>
-          Outstanding: <strong className="text-slate-800">{period.asOfLabel}</strong>
-        </span>
+      {/* Active reporting period + outstanding as-of date + Quick Search Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 -mt-1 sm:-mt-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-500">
+          <span>
+            Reporting period: <strong className="text-slate-800">{period.label}</strong>
+          </span>
+          <span>
+            Outstanding: <strong className="text-slate-800">{period.asOfLabel}</strong>
+          </span>
+        </div>
+
+        <DashboardQuickSearch
+          customers={searchCustomers}
+          bills={searchBills}
+          purchaseBills={searchPurchaseBills}
+          payments={searchPayments}
+          supplierPayments={searchSupplierPayments}
+          businessProfile={businessProfile}
+        />
       </div>
 
       {/* 9 Bill Categories Quick Access Grid (Prominently at the top of the dashboard) */}

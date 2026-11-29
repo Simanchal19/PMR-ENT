@@ -57,6 +57,23 @@ export default function PaymentsPage() {
   const [paymentModes, setPaymentModes] = useState<PaymentModeOption[]>([]);
   const [showModesModal, setShowModesModal] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [customerParamHandled, setCustomerParamHandled] = useState(false);
+
+  useEffect(() => {
+    if (customerParamHandled || customers.length === 0) return;
+    if (typeof window !== "undefined") {
+      const custId = new URLSearchParams(window.location.search).get("customer");
+      if (custId) {
+        const cust = customers.find((c) => c.id === custId);
+        if (cust) {
+          setSelectedCustomerId(cust.id);
+          setCustomerSearch(cust.name);
+          setShowAddModal(true);
+        }
+      }
+    }
+    setCustomerParamHandled(true);
+  }, [customers, customerParamHandled]);
 
   const loadData = () => {
     setPayments(getPayments());
