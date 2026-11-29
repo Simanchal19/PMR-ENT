@@ -26,6 +26,7 @@ import {
   getReturns,
   getCashTransactions,
   getCustomers,
+  getBusinessProfile,
   calculateCustomerOutstanding,
   calculatePurchaseMetrics,
   reconcileAllSuppliers,
@@ -33,7 +34,7 @@ import {
   OutstandingSummary,
   CustomerOutstandingRow,
 } from "@/lib/storage";
-import { Supplier, BillCategory } from "@/lib/types";
+import { Supplier, BillCategory, BusinessProfile } from "@/lib/types";
 import { formatCurrency, formatDate, BILL_CATEGORIES } from "@/lib/utils";
 import {
   PeriodPreset,
@@ -67,6 +68,15 @@ export default function ReportsPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [purchaseMetrics, setPurchaseMetrics] = useState<PurchaseSummaryMetrics | null>(null);
   const [outstandingData, setOutstandingData] = useState<OutstandingSummary | null>(null);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
+    name: "THE PRAMOD MAHARAJ ENTERPRISES",
+    shortName: "TPM",
+    tagline: "Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware",
+    gstin: "21AAAAA1234A1Z5",
+    phone: "+91 94370 12345",
+    email: "",
+    address: "Market Complex, G.T. Road, Bhubaneswar, Odisha",
+  });
 
   // Customer Section Filters
   const [customerSearch, setCustomerSearch] = useState("");
@@ -102,6 +112,7 @@ export default function ReportsPage() {
       setSuppliers(reconcileAllSuppliers());
       setPurchaseMetrics(calculatePurchaseMetrics({ start: period.start, end: period.end }));
       setOutstandingData(calculateCustomerOutstanding(period.asOfDate));
+      setBusinessProfile(getBusinessProfile());
     };
 
     loadAll();
@@ -285,7 +296,7 @@ export default function ReportsPage() {
 
     // Sheet 1: Trading Performance P&L
     const plRows = [
-      { "STATEMENT OF TRADING & OPERATING PERFORMANCE": "THE PRAMOD MAHARAJ ENTERPRISES", "AMOUNT (₹)": "" },
+      { "STATEMENT OF TRADING & OPERATING PERFORMANCE": businessProfile.name, "AMOUNT (₹)": "" },
       { "STATEMENT OF TRADING & OPERATING PERFORMANCE": `Reporting Period: ${period.label}`, "AMOUNT (₹)": "" },
       { "STATEMENT OF TRADING & OPERATING PERFORMANCE": `Generated: ${new Date().toLocaleString("en-IN")}`, "AMOUNT (₹)": "" },
       { "STATEMENT OF TRADING & OPERATING PERFORMANCE": "", "AMOUNT (₹)": "" },
@@ -436,12 +447,12 @@ export default function ReportsPage() {
         <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-black text-slate-900">THE PRAMOD MAHARAJ ENTERPRISES</h2>
+              <h2 className="text-xl font-black text-slate-900 uppercase">{businessProfile.name}</h2>
               <p className="text-xs text-slate-600 font-semibold">
-                Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware
+                {businessProfile.tagline || "Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware"}
               </p>
               <p className="text-[10px] text-slate-500">
-                Market Complex, G.T. Road, Bhubaneswar, Odisha • Mob: +91 94370 12345 • GSTIN: 21AAAAA1234A1Z5
+                {businessProfile.address} {businessProfile.phone ? `• Mob: ${businessProfile.phone}` : ""} • GSTIN: {businessProfile.gstin}
               </p>
             </div>
             <div className="text-right">

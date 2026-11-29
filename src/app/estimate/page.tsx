@@ -904,14 +904,14 @@ export default function EstimatePage() {
             <div>
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-lg bg-[#14243A] text-white flex items-center justify-center font-black text-base">
-                  TPM
+                  {businessProfile.shortName || "TPM"}
                 </div>
                 <div>
                   <h1 className="text-xl font-black text-slate-950 uppercase tracking-tight">
                     {businessProfile.name}
                   </h1>
                   <p className="text-[10px] text-blue-900 font-bold uppercase tracking-wider">
-                    Wholesale &amp; Retail: Cement, TMT Steel Rods, Electricals &amp; Hardware
+                    {businessProfile.tagline || "Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware"}
                   </p>
                 </div>
               </div>
@@ -1030,7 +1030,7 @@ export default function EstimatePage() {
             <div className="flex flex-col justify-between items-end text-right">
               <div>
                 <div className="font-black text-slate-900 text-[10px] uppercase">
-                  FOR THE PRAMOD MAHARAJ ENTERPRISES
+                  FOR {businessProfile.name}
                 </div>
                 <div className="text-[9px] text-slate-500 font-medium">
                   Authorized Accounts / Sales Desk

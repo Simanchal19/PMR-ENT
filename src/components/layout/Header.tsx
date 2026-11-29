@@ -3,19 +3,35 @@
 import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { UserRole, AuthUser } from "@/lib/types";
-import { getStoredUserRole } from "@/lib/storage";
+import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
+import { getBusinessProfile, getStoredUserRole } from "@/lib/storage";
 import { getClientSession, signOutUser } from "@/lib/auth";
 import { Menu, LogOut } from "lucide-react";
+
+const DEFAULT_PROFILE: BusinessProfile = {
+  name: "THE PRAMOD MAHARAJ ENTERPRISES",
+  shortName: "TPM",
+  tagline: "Building Materials, Cement, Steel & Electricals ERP",
+  gstin: "",
+  phone: "",
+  email: "",
+  address: "",
+};
 
 export default function Header() {
   const pathname = usePathname();
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(DEFAULT_PROFILE);
 
   useEffect(() => {
     const syncUser = () => {
       setRole(getStoredUserRole());
+      const profile = getBusinessProfile();
+      setBusinessProfile(profile);
+      if (typeof document !== "undefined" && profile.name) {
+        document.title = `${profile.name} — ERP & Accounting System`;
+      }
       const session = getClientSession();
       if (session?.user) {
         setCurrentUser(session.user);
@@ -24,7 +40,11 @@ export default function Header() {
     };
     syncUser();
     window.addEventListener("tpm_data_updated", syncUser);
-    return () => window.removeEventListener("tpm_data_updated", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener("tpm_data_updated", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
   }, []);
 
   const handleOpenMobileMenu = () => {
@@ -45,11 +65,11 @@ export default function Header() {
         {/* Left: Organization Title */}
         <div className="flex items-center gap-4 min-w-0">
           <div className="min-w-0">
-            <h2 className="text-base font-bold text-[#14243A] tracking-tight truncate">
-              THE PRAMOD MAHARAJ ENTERPRISES
+            <h2 className="text-base font-bold text-[#14243A] tracking-tight truncate uppercase">
+              {businessProfile.name}
             </h2>
             <p className="text-xs text-slate-500 font-medium truncate">
-              Building Materials, Cement, Steel & Electricals ERP
+              {businessProfile.tagline || "Building Materials, Cement, Steel & Electricals ERP"}
             </p>
           </div>
         </div>
@@ -72,14 +92,14 @@ export default function Header() {
       <div className="hidden md:flex lg:hidden h-14 px-4 items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
-            TPM
+            {businessProfile.shortName || "TPM"}
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-bold text-[#14243A] tracking-tight truncate">
-              THE PRAMOD MAHARAJ ENTERPRISES
+            <div className="text-sm font-bold text-[#14243A] tracking-tight truncate uppercase">
+              {businessProfile.name}
             </div>
             <div className="text-[11px] text-slate-500 truncate">
-              Building Materials, Cement, Steel & Electricals ERP
+              {businessProfile.tagline || "Building Materials, Cement, Steel & Electricals ERP"}
             </div>
           </div>
         </div>
@@ -120,14 +140,14 @@ export default function Header() {
         <div className="flex items-center justify-between gap-2">
           <Link href="/" className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#14243A] text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0 border border-blue-500/30">
-              TPM
+              {businessProfile.shortName || "TPM"}
             </div>
             <div className="min-w-0 leading-tight">
               <div className="font-extrabold text-xs sm:text-sm text-[#14243A] tracking-tight truncate uppercase">
-                THE PRAMOD MAHARAJ
+                {businessProfile.name}
               </div>
-              <div className="text-[9px] text-blue-600 font-semibold tracking-wider uppercase">
-                ENTERPRISES ERP
+              <div className="text-[9px] text-blue-600 font-semibold tracking-wider uppercase truncate">
+                {businessProfile.tagline || "ENTERPRISES ERP"}
               </div>
             </div>
           </Link>

@@ -289,6 +289,8 @@ export interface ExpenseCategoryOption {
 
 export interface BusinessProfile {
   name: string;
+  shortName?: string;
+  tagline?: string;
   gstin: string;
   phone: string;
   email: string;

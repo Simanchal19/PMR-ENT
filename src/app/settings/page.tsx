@@ -98,6 +98,8 @@ export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState<SettingsSectionId>("business");
 
   const [businessName, setBusinessName] = useState("");
+  const [shortName, setShortName] = useState("TPM");
+  const [tagline, setTagline] = useState("");
   const [gstin, setGstin] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -115,6 +117,8 @@ export default function SettingsPage() {
   useEffect(() => {
     const profile = getBusinessProfile();
     setBusinessName(profile.name);
+    setShortName(profile.shortName || "TPM");
+    setTagline(profile.tagline || "");
     setGstin(profile.gstin);
     setPhone(profile.phone);
     setEmail(profile.email);
@@ -143,6 +147,8 @@ export default function SettingsPage() {
       setUserCount(getEnterpriseUsers().length);
       const p = getBusinessProfile();
       setBusinessName(p.name);
+      setShortName(p.shortName || "TPM");
+      setTagline(p.tagline || "");
       setGstin(p.gstin);
       setPhone(p.phone);
       setEmail(p.email);
@@ -181,6 +187,8 @@ export default function SettingsPage() {
     saveBusinessProfile(
       {
         name: businessName,
+        shortName: shortName,
+        tagline: tagline,
         gstin: gstin,
         phone: phone,
         email: email,
@@ -415,6 +423,29 @@ export default function SettingsPage() {
                       value={businessName}
                       onChange={(e) => setBusinessName(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white uppercase font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Logo Short Code
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={5}
+                      value={shortName}
+                      onChange={(e) => setShortName(e.target.value.toUpperCase())}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white uppercase font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Subtitle / Tagline
+                    </label>
+                    <input
+                      type="text"
+                      value={tagline}
+                      onChange={(e) => setTagline(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
                   </div>
                   <div>

@@ -1408,14 +1408,14 @@ export default function PurchasesPage() {
                   <div className="flex items-center justify-between pb-3 border-b-2 border-slate-900">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-lg bg-[#14243A] text-white font-black flex items-center justify-center text-base">
-                        TPM
+                        {businessProfile.shortName || "TPM"}
                       </div>
                       <div>
                         <h1 className="text-xl font-black text-slate-950 uppercase">
                           {businessProfile.name}
                         </h1>
                         <p className="text-[11px] text-blue-900 font-bold uppercase">
-                          Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware
+                          {businessProfile.tagline || "Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware"}
                         </p>
                         <p className="text-[10px] text-slate-500">
                           {businessProfile.address}{" "}

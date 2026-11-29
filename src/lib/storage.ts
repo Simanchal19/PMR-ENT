@@ -2038,6 +2038,8 @@ export function deleteExpenseCategory(
 export function getBusinessProfile(): BusinessProfile {
   const fallback: BusinessProfile = {
     name: seedData.business.name,
+    shortName: "TPM",
+    tagline: "Building Materials, Cement, Steel & Electricals ERP",
     gstin: seedData.business.gstin,
     phone: seedData.business.phone,
     email: seedData.business.email,
@@ -2056,6 +2058,8 @@ export function getBusinessProfile(): BusinessProfile {
     const parsed = JSON.parse(raw);
     return {
       name: parsed.name || fallback.name,
+      shortName: parsed.shortName || fallback.shortName,
+      tagline: parsed.tagline !== undefined ? parsed.tagline : fallback.tagline,
       gstin: parsed.gstin || fallback.gstin,
       phone: parsed.phone || fallback.phone,
       email: parsed.email || fallback.email,
@@ -2072,8 +2076,21 @@ export function saveBusinessProfile(
   actor?: string
 ): BusinessProfile {
   const current = getBusinessProfile();
+  const nextName = (profile.name !== undefined ? profile.name : current.name).trim();
+  const nextShortName = (
+    profile.shortName !== undefined ? profile.shortName : current.shortName || "TPM"
+  )
+    .trim()
+    .toUpperCase()
+    .slice(0, 5);
+  const nextTagline = (
+    profile.tagline !== undefined ? profile.tagline : current.tagline || ""
+  ).trim();
+
   const updated: BusinessProfile = {
-    name: (profile.name !== undefined ? profile.name : current.name).trim(),
+    name: nextName || current.name,
+    shortName: nextShortName || current.shortName || "TPM",
+    tagline: nextTagline,
     gstin: (profile.gstin !== undefined ? profile.gstin : current.gstin).trim().toUpperCase(),
     phone: (profile.phone !== undefined ? profile.phone : current.phone).trim(),
     email: (profile.email !== undefined ? profile.email : current.email).trim(),

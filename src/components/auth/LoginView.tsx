@@ -17,7 +17,8 @@ import {
   KeyRound,
   Sparkles
 } from "lucide-react";
-import { PortalRole } from "@/lib/types";
+import { BusinessProfile, PortalRole } from "@/lib/types";
+import { getBusinessProfile } from "@/lib/storage";
 import { 
   signInWithPortal, 
   requestPasswordReset, 
@@ -51,9 +52,19 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
   const [resetLoading, setResetLoading] = useState(false);
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
+    name: "THE PRAMOD MAHARAJ ENTERPRISES",
+    shortName: "TPM",
+    tagline: "ENTERPRISES ERP",
+    gstin: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
 
   // If already authenticated with a valid session, redirect immediately
   useEffect(() => {
+    setBusinessProfile(getBusinessProfile());
     const session = getClientSession();
     if (session && session.user?.role) {
       const redirect = session.user.role === "admin" ? "/settings" : "/";
@@ -180,14 +191,14 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
           {/* Brand Header */}
           <div className="flex items-center gap-3 mb-5 sm:mb-6">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#14243A] to-blue-700 text-white font-black flex items-center justify-center text-sm shadow-md shadow-blue-900/20 shrink-0">
-              TPM
+              {businessProfile.shortName || "TPM"}
             </div>
-            <div>
-              <div className="font-extrabold text-sm sm:text-base tracking-tight text-slate-950 uppercase leading-none">
-                THE PRAMOD MAHARAJ
+            <div className="min-w-0">
+              <div className="font-extrabold text-sm sm:text-base tracking-tight text-slate-950 uppercase leading-none truncate">
+                {businessProfile.name}
               </div>
-              <div className="text-[11px] sm:text-xs text-blue-600 font-semibold tracking-wide mt-1">
-                ENTERPRISES ERP
+              <div className="text-[11px] sm:text-xs text-blue-600 font-semibold tracking-wide mt-1 truncate">
+                {businessProfile.tagline || "ENTERPRISES ERP"}
               </div>
             </div>
           </div>

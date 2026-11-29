@@ -818,14 +818,14 @@ export default function CustomersPage() {
                         <div className="flex items-center justify-between pb-3 border-b-2 border-slate-900">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="w-10 h-10 rounded-lg bg-[#14243A] text-white font-black flex items-center justify-center text-base tracking-wider shrink-0 shadow-xs">
-                              TPM
+                              {businessProfile.shortName || "TPM"}
                             </div>
                             <div>
                               <h1 className="text-xl font-black text-slate-950 tracking-tight uppercase leading-tight">
                                 {businessProfile.name}
                               </h1>
                               <p className="text-[11px] text-blue-900 font-bold uppercase tracking-wider">
-                                Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware
+                                {businessProfile.tagline || "Wholesale & Retail: Cement, TMT Steel Rods, Electricals & Hardware"}
                               </p>
                               <p className="text-[10px] text-slate-500 mt-0.5">
                                 {businessProfile.address} {businessProfile.phone ? `• Mob: ${businessProfile.phone}` : ""}
@@ -1068,7 +1068,7 @@ export default function CustomersPage() {
                           <div className="flex flex-col justify-between items-end text-right">
                             <div>
                               <div className="font-black text-slate-900 text-[11px] uppercase">
-                                For The Pramod Maharaj Enterprises
+                                For {businessProfile.name}
                               </div>
                               <div className="text-[9px] text-slate-500 font-medium">
                                 Authorized Signatory / Accounts Desk

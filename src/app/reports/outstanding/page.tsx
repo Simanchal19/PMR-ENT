@@ -8,10 +8,11 @@ import {
   calculateCustomerOutstanding,
   CustomerOutstandingRow,
   CustomerPaymentStatus,
+  getBusinessProfile,
   OutstandingSummary,
 } from "@/lib/storage";
 import { formatCurrency, BILL_CATEGORIES } from "@/lib/utils";
-import { BillCategory } from "@/lib/types";
+import { BillCategory, BusinessProfile } from "@/lib/types";
 import PeriodSelector from "@/components/reports/PeriodSelector";
 import { PeriodPreset, readPeriodFromLocation, resolvePeriod, toYMD, ymdToDisplay } from "@/lib/period";
 import { exportElementToPdf } from "@/lib/pdfExport";
@@ -39,6 +40,15 @@ export default function OutstandingReportPage() {
   const [status, setStatus] = useState<StatusFilter>("active");
   const [sortKey, setSortKey] = useState<SortKey>("outstanding");
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
+    name: "THE PRAMOD MAHARAJ ENTERPRISES",
+    shortName: "TPM",
+    tagline: "",
+    gstin: "",
+    phone: "",
+    email: "",
+    address: "",
+  });
 
   useEffect(() => {
     const p = readPeriodFromLocation("all");
@@ -52,7 +62,10 @@ export default function OutstandingReportPage() {
 
   useEffect(() => {
     if (!ready) return;
-    const load = () => setData(calculateCustomerOutstanding(period.asOfDate));
+    const load = () => {
+      setData(calculateCustomerOutstanding(period.asOfDate));
+      setBusinessProfile(getBusinessProfile());
+    };
     load();
     window.addEventListener("tpm_data_updated", load);
     return () => window.removeEventListener("tpm_data_updated", load);
@@ -240,7 +253,7 @@ export default function OutstandingReportPage() {
         <div id="outstanding-report-doc" className="space-y-4 bg-transparent">
           {/* PDF-only letterhead (hidden on screen) */}
           <div data-pdf-show className="hidden pb-3 border-b-2 border-slate-900">
-            <div className="text-lg font-black uppercase text-slate-950">The Pramod Maharaj Enterprises</div>
+            <div className="text-lg font-black uppercase text-slate-950">{businessProfile.name}</div>
             <div className="text-xs font-bold text-slate-700">
               Customer Outstanding Report · Balance as of {period.asOfDate ? ymdToDisplay(period.asOfDate) : `${ymdToDisplay(toYMD(new Date()))} (all records)`}
             </div>

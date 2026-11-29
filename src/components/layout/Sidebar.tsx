@@ -20,12 +20,23 @@ import {
   Package,
   Calculator,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  Building2
 } from "lucide-react";
-import { getReturns, getStoredUserRole } from "@/lib/storage";
-import { UserRole, AuthUser } from "@/lib/types";
+import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
+import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
 import { getClientSession, signOutUser } from "@/lib/auth";
 import { useState, useEffect } from "react";
+
+const DEFAULT_PROFILE: BusinessProfile = {
+  name: "THE PRAMOD MAHARAJ ENTERPRISES",
+  shortName: "TPM",
+  tagline: "Enterprises ERP System",
+  gstin: "",
+  phone: "",
+  email: "",
+  address: "",
+};
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -34,12 +45,14 @@ export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(DEFAULT_PROFILE);
 
   useEffect(() => {
     const updateCounts = () => {
       const returns = getReturns();
       setUnverifiedCount(returns.filter(r => r.status === "pending_review").length);
       setRole(getStoredUserRole());
+      setBusinessProfile(getBusinessProfile());
       const session = getClientSession();
       if (session?.user) {
         setCurrentUser(session.user);
@@ -48,7 +61,11 @@ export default function Sidebar() {
     };
     updateCounts();
     window.addEventListener("tpm_data_updated", updateCounts);
-    return () => window.removeEventListener("tpm_data_updated", updateCounts);
+    window.addEventListener("storage", updateCounts);
+    return () => {
+      window.removeEventListener("tpm_data_updated", updateCounts);
+      window.removeEventListener("storage", updateCounts);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -142,6 +159,7 @@ export default function Sidebar() {
         { href: "/cash-flow", label: "Cash Outflows", icon: Banknote },
         { href: "/reports", label: "Financial Reports", icon: BarChart3 },
         { href: "/import", label: "Excel Migration", icon: FileSpreadsheet, badge: "Admin" },
+        { href: "/information", label: "Company Information", icon: Building2 },
         { href: "/settings", label: "Settings & Audit", icon: Settings },
       ],
     },
@@ -163,15 +181,15 @@ export default function Sidebar() {
         >
           <div className={`flex items-center gap-3 min-w-0 ${collapsed ? "justify-center" : ""}`}>
             <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center font-black text-white shadow-md text-lg tracking-wider shrink-0">
-              TPM
+              {businessProfile.shortName || "TPM"}
             </div>
             {!collapsed && (
               <div className="leading-tight min-w-0">
-                <h1 className="font-bold text-sm tracking-tight text-white uppercase truncate">
-                  THE PRAMOD MAHARAJ
+                <h1 className="font-bold text-sm tracking-tight text-white uppercase truncate" title={businessProfile.name}>
+                  {businessProfile.name}
                 </h1>
                 <p className="text-[11px] font-medium text-blue-300 truncate">
-                  Enterprises ERP System
+                  {businessProfile.tagline || "Enterprises ERP System"}
                 </p>
               </div>
             )}
@@ -317,17 +335,17 @@ export default function Sidebar() {
           {/* Slide-in Navigation Panel */}
           <div className="relative w-72 max-w-[82vw] bg-[#14243A] text-white flex flex-col min-h-full shadow-2xl border-r border-[#0F1A2A] z-10">
             {/* Drawer Brand Header */}
-            <div className="p-4 border-b border-slate-700/60 bg-[#0F1A2A]/90 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
+            <div className="p-4 border-b border-slate-700/60 bg-[#0F1A2A]/90 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-black text-white shadow-md text-sm tracking-wider shrink-0">
-                  TPM
+                  {businessProfile.shortName || "TPM"}
                 </div>
-                <div className="leading-tight">
-                  <div className="font-bold text-xs tracking-tight text-white uppercase">
-                    PRAMOD MAHARAJ
+                <div className="leading-tight min-w-0">
+                  <div className="font-bold text-xs tracking-tight text-white uppercase truncate">
+                    {businessProfile.name}
                   </div>
-                  <div className="text-[10px] font-medium text-blue-300">
-                    Enterprises ERP
+                  <div className="text-[10px] font-medium text-blue-300 truncate">
+                    {businessProfile.tagline || "Enterprises ERP"}
                   </div>
                 </div>
               </div>
