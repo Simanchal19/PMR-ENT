@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { getBills, getBusinessProfile, deleteBill } from "@/lib/storage";
+import { getBills, getPayments, getReturns, getBillSettlementInfo, getBusinessProfile, deleteBill } from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
-import { Bill, BillCategory, BusinessProfile } from "@/lib/types";
+import { Bill, BillCategory, BusinessProfile, Payment, SalesReturn } from "@/lib/types";
 import { formatCurrency, formatDate, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { Search, PlusCircle, Printer, Eye, Edit2, Trash2, AlertTriangle, X, Receipt } from "lucide-react";
 
 export default function SalesPage() {
   const [bills, setBills] = useState<Bill[]>([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [returns, setReturns] = useState<SalesReturn[]>([]);
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(getBusinessProfile());
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | BillCategory>("all");
@@ -36,6 +38,8 @@ export default function SalesPage() {
 
   const loadData = () => {
     setBills(getBills());
+    setPayments(getPayments().filter((p) => p.status === "posted"));
+    setReturns(getReturns().filter((r) => r.status === "approved" || r.is_verified));
     setBusinessProfile(getBusinessProfile());
   };
 
@@ -51,6 +55,14 @@ export default function SalesPage() {
     window.addEventListener("tpm_data_updated", loadData);
     return () => window.removeEventListener("tpm_data_updated", loadData);
   }, []);
+
+  const settlementByBillId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getBillSettlementInfo>>();
+    for (const b of bills) {
+      map.set(b.id, getBillSettlementInfo(b.id, payments, returns));
+    }
+    return map;
+  }, [bills, payments, returns]);
 
   const filtered = bills.filter(b => {
     const matchesCat = categoryFilter === "all" || b.bill_category === categoryFilter;
@@ -231,16 +243,41 @@ export default function SalesPage() {
                       {formatCurrency(bill.total_amount)}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${bill.payment_status === "legacy_paid_yes" || bill.payment_status === "paid"
-                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                        : "bg-amber-50 text-amber-700 border border-amber-200"
-                        }`}>
-                        {bill.payment_status === "legacy_paid_yes"
-                          ? "Legacy Paid"
-                          : bill.payment_status === "paid"
+                      {(() => {
+                        const settlement = settlementByBillId.get(bill.id);
+                        const status =
+                          bill.payment_status === "legacy_paid_yes"
+                            ? "legacy_paid_yes"
+                            : settlement
+                            ? settlement.payment_status
+                            : bill.payment_status;
+                        const badgeClass =
+                          status === "legacy_paid_yes" || status === "paid"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : status === "partially_paid"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-rose-50 text-rose-700 border border-rose-200";
+                        const label =
+                          status === "legacy_paid_yes"
+                            ? "Legacy Paid"
+                            : status === "paid"
                             ? "Paid"
-                            : "Unpaid / Credit"}
-                      </span>
+                            : status === "partially_paid"
+                            ? "Partially Paid"
+                            : "Unpaid / Credit";
+                        return (
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap ${badgeClass}`}>
+                              {label}
+                            </span>
+                            {status === "partially_paid" && settlement && settlement.total_settled_amount > 0 && (
+                              <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">
+                                Paid {formatCurrency(settlement.total_settled_amount)}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">

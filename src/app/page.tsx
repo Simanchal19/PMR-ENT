@@ -1105,13 +1105,17 @@ export default function DashboardPage() {
                         className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold ${
                           isPaid
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
+                            : bill.payment_status === "partially_paid"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-rose-50 text-rose-700 border border-rose-200"
                         }`}
                       >
                         {bill.payment_status === "legacy_paid_yes"
                           ? "Legacy Paid"
                           : bill.payment_status === "paid"
                           ? "Settled"
+                          : bill.payment_status === "partially_paid"
+                          ? "Partially Paid"
                           : "Unpaid / Credit"}
                       </span>
                     </div>
@@ -1211,13 +1215,17 @@ export default function DashboardPage() {
                           bill.payment_status === "legacy_paid_yes" ||
                           bill.payment_status === "paid"
                             ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
+                            : bill.payment_status === "partially_paid"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-rose-50 text-rose-700 border border-rose-200"
                         }`}
                       >
                         {bill.payment_status === "legacy_paid_yes"
                           ? "Legacy Paid"
                           : bill.payment_status === "paid"
                           ? "Settled"
+                          : bill.payment_status === "partially_paid"
+                          ? "Partially Paid"
                           : "Unpaid / Credit"}
                       </span>
                     </td>
