@@ -159,17 +159,45 @@ export function addAuditLog(entry: {
   return newLog;
 }
 
+function normalizeCustomerList(list: Customer[]): { normalized: Customer[]; changed: boolean } {
+  let changed = false;
+  const normalized = list.map((c) => {
+    if (c.code && /^CUST-(\d+)$/i.test(c.code.trim())) {
+      changed = true;
+      return { ...c, code: c.code.trim().replace(/^CUST-(\d+)$/i, "PMR-$1") };
+    }
+    return c;
+  });
+  return { normalized, changed };
+}
+
+export function generateNextCustomerCode(customers: Customer[]): string {
+  const maxNum = customers.reduce((max, c) => {
+    const match = c.code?.match(/(?:PMR|CUST)-(\d+)/i);
+    const num = match ? parseInt(match[1], 10) : 0;
+    return Number.isFinite(num) && num > max ? num : max;
+  }, 0);
+  const nextNum = Math.max(maxNum + 1, customers.length + 1);
+  return `PMR-${nextNum.toString().padStart(4, "0")}`;
+}
+
 export function getCustomers(): Customer[] {
-  if (!isClient()) return (seedData.customers || []) as Customer[];
+  if (!isClient()) return normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
   const raw = localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
   if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(seedData.customers || []));
-    return (seedData.customers || []) as Customer[];
+    const seeded = normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
+    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(seeded));
+    return seeded;
   }
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as Customer[];
+    const { normalized, changed } = normalizeCustomerList(parsed);
+    if (changed) {
+      localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(normalized));
+    }
+    return normalized;
   } catch {
-    return (seedData.customers || []) as Customer[];
+    return normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
   }
 }
 
@@ -192,7 +220,7 @@ export function createCustomer(data: {
   const newCust: Customer = {
     id: `cust-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     name: data.name.trim().toUpperCase(),
-    code: `CUST-${(customers.length + 1).toString().padStart(4, "0")}`,
+    code: generateNextCustomerCode(customers),
     phone: data.phone?.trim() || "",
     address: data.address?.trim() || "Bhubaneswar / Khordha",
     is_unidentified: data.is_unidentified || false,

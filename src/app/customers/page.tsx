@@ -12,7 +12,8 @@ import {
   reversePaymentAllocation,
   getStoredUserRole,
   getBusinessProfile,
-  updateCustomer
+  updateCustomer,
+  generateNextCustomerCode
 } from "@/lib/storage";
 import PaymentAllocationModal from "@/components/payments/PaymentAllocationModal";
 import { Customer, Bill, Payment, SalesReturn, UserRole, BusinessProfile } from "@/lib/types";
@@ -471,7 +472,7 @@ export default function CustomersPage() {
     const newCust: Customer = {
       id: `cust-${Date.now()}`,
       name: newName.trim().toUpperCase(),
-      code: `CUST-${(customers.length + 1).toString().padStart(4, "0")}`,
+      code: generateNextCustomerCode(customers),
       phone: newPhone.trim(),
       address: newAddress.trim() || "Bhubaneswar / Khordha",
       is_unidentified: false,
@@ -562,7 +563,7 @@ export default function CustomersPage() {
                   return (
                     <tr key={cust.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4 font-mono text-slate-500 font-medium">
-                        {cust.code || "CUST-0000"}
+                        {cust.code || "PMR-0000"}
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900 flex items-center gap-2">
@@ -655,7 +656,7 @@ export default function CustomersPage() {
                           Customer Account Ledger
                         </h3>
                         <span className="text-[9px] sm:text-[10px] px-1.5 py-0.2 rounded-full bg-slate-800 text-blue-300 font-mono shrink-0">
-                          {selectedCustomer.code || "CUST-0001"}
+                          {selectedCustomer.code || "PMR-0001"}
                         </span>
                       </div>
                       <p className="text-[10px] sm:text-[11px] text-slate-300 font-medium truncate mt-0.5">
@@ -870,7 +871,7 @@ export default function CustomersPage() {
                             </div>
                             <div className="text-[11px] text-slate-600 flex items-center gap-2">
                               <div className="inline-flex items-center justify-center h-5 px-2 rounded border border-blue-200 bg-blue-50 font-mono font-bold text-blue-700 text-[9px] leading-none">
-                                {selectedCustomer.code || "CUST-0001"}
+                                {selectedCustomer.code || "PMR-0001"}
                               </div>
                               {selectedCustomer.phone && <span className="font-semibold text-slate-700">📞 {selectedCustomer.phone}</span>}
                             </div>
