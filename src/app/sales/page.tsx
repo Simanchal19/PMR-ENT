@@ -80,62 +80,60 @@ export default function SalesPage() {
 
   return (
     <>
-    <div className="space-y-6 no-print">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Sales & Billing Register
+    <div className="space-y-3 no-print">
+      {/* Compact Header Row: Title (left) + Separated Search Bar & New Invoice CTA (right) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-200">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight leading-tight">
+            Sales &amp; Billing Register
           </h1>
-          <p className="text-sm text-slate-500">
+          <p className="text-xs text-slate-500 mt-0.5">
             {bills.length} total bills across all 9 categories
           </p>
         </div>
 
-        <Link
-          href="/sales/new"
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>New Invoice</span>
-        </Link>
-      </div>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <div className="relative w-full sm:w-72 md:w-80">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search bill no, customer name..."
+              aria-label="Search sales bills by bill number or customer name"
+              className="w-full h-9 pl-8 pr-8 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 shadow-2xs"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear sales search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
 
-      {/* 1. Dedicated Search Bar (Separated right below Sales & Billing Register) */}
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search bill no, customer name..."
-            aria-label="Search sales bills by bill number or customer name"
-            className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm rounded-lg border border-slate-200 bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-colors"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear sales search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-        <div className="text-[11px] font-semibold text-slate-500 px-1 shrink-0">
-          Showing <strong className="text-slate-800">{filtered.length}</strong> of {bills.length} bills
+          <Link
+            href="/sales/new"
+            className="h-9 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 rounded-lg text-xs font-semibold shadow-sm transition-colors shrink-0"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>New Invoice</span>
+          </Link>
         </div>
       </div>
 
-      {/* 2. Full-Width Category Tabs (All 9 categories separated from search bar) */}
-      <div className="bg-white p-2 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center flex-wrap gap-1 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+      {/* Compact Single-Strip Category Filter Bar */}
+      <div className="bg-white px-2 py-1.5 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center flex-wrap gap-1 text-[11px] font-semibold">
           <button
             onClick={() => setCategoryFilter("all")}
-            className={`px-3 py-1.5 rounded-md whitespace-nowrap transition-all ${
-              categoryFilter === "all" ? "bg-white text-blue-600 shadow-2xs font-bold" : "text-slate-600 hover:text-slate-900"
+            className={`px-2.5 py-1 rounded-md whitespace-nowrap transition-all ${
+              categoryFilter === "all"
+                ? "bg-blue-50 text-blue-700 border border-blue-200/80 font-bold"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
             }`}
           >
             All Bills
@@ -144,13 +142,19 @@ export default function SalesPage() {
             <button
               key={cat.id}
               onClick={() => setCategoryFilter(cat.id)}
-              className={`px-2.5 py-1.5 rounded-md whitespace-nowrap transition-all ${
-                categoryFilter === cat.id ? "bg-white text-blue-600 shadow-2xs font-bold" : "text-slate-600 hover:text-slate-900"
+              className={`px-2.5 py-1 rounded-md whitespace-nowrap transition-all ${
+                categoryFilter === cat.id
+                  ? "bg-blue-50 text-blue-700 border border-blue-200/80 font-bold"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
               }`}
             >
               {cat.shortLabel}
             </button>
           ))}
+        </div>
+
+        <div className="text-[11px] font-medium text-slate-400 px-1.5 shrink-0 ml-auto">
+          Showing <strong className="text-slate-700">{filtered.length}</strong>/{bills.length}
         </div>
       </div>
 
