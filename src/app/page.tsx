@@ -66,7 +66,7 @@ const DASHBOARD_CATEGORIES: {
     id: "cement",
     name: "Cement",
     desc: "All types of Cement",
-    prefix: "CM",
+    prefix: "CE",
     icon: Package,
     color: "text-emerald-600",
     bg: "bg-emerald-50",
@@ -372,7 +372,7 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 sm:gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
           {DASHBOARD_CATEGORIES.map((c) => {
             const Icon = c.icon;
             const salesAmount = sales[c.id] || 0;
@@ -380,7 +380,7 @@ export default function DashboardPage() {
             return (
               <div
                 key={c.id}
-                className="group relative bg-white rounded-xl p-3.5 sm:p-4 border border-slate-200 shadow-2xs hover:shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between h-full text-left"
+                className="group relative bg-white rounded-xl px-3.5 py-3 border border-slate-200 shadow-2xs hover:shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between h-full text-left"
                 style={{ borderTop: `3px solid ${c.colorHex}` }}
               >
                 <Link
@@ -388,33 +388,39 @@ export default function DashboardPage() {
                   title={`Open ${c.name} Billing`}
                   className="block"
                 >
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg ${c.bg} ${c.color} flex items-center justify-center shrink-0 transition-transform group-hover:scale-105`}>
-                      <Icon className="w-4 h-4" />
+                  {/* Top Row: Compact Colored Icon + Title inline on left, 2-letter pill on right */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-7 h-7 rounded-md ${c.bg} ${c.color} flex items-center justify-center shrink-0 transition-transform group-hover:scale-105`}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="font-bold text-[13px] sm:text-sm text-[#14243A] group-hover:text-blue-600 transition-colors leading-tight truncate">
+                        {c.name}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200/80">
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200/80 shrink-0 leading-none">
                       {c.prefix}
                     </span>
                   </div>
-                  <div className="font-bold text-sm text-[#14243A] group-hover:text-blue-600 transition-colors leading-tight">
-                    {c.name}
-                  </div>
-                  <div className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+
+                  {/* Second Row: Brief description directly below */}
+                  <div className="text-[11px] text-slate-500 mt-1 truncate leading-snug">
                     {c.desc}
                   </div>
                 </Link>
 
-                <div className="mt-3 pt-2.5 border-t border-slate-100 grid grid-cols-2 gap-2">
+                {/* Bottom Row: Purchases (left) & Sales (right) snug inline metrics */}
+                <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                   <Link
                     href={`/purchases?category=${c.id}`}
                     title={`View ${c.name} Purchases Ledger`}
-                    className="group/p rounded-lg px-1.5 py-1 -mx-1 hover:bg-blue-50/80 transition-colors min-w-0"
+                    className="group/p rounded-md px-1 py-0.5 -ml-1 hover:bg-blue-50/80 transition-colors min-w-0"
                   >
-                    <div className="flex items-center gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700 group-hover/p:underline">
+                    <div className="flex items-center gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700 group-hover/p:underline leading-none">
                       <span className="truncate">Purchases</span>
-                      <ArrowUp className="w-3 h-3 shrink-0" />
+                      <ArrowUp className="w-2.5 h-2.5 shrink-0" />
                     </div>
-                    <div className="text-xs sm:text-sm font-black text-slate-900 font-mono tabular-nums truncate mt-0.5">
+                    <div className="text-xs sm:text-[13px] font-black text-slate-900 font-mono tabular-nums truncate mt-1 leading-none">
                       {formatCurrency(purchaseAmount)}
                     </div>
                   </Link>
@@ -422,13 +428,13 @@ export default function DashboardPage() {
                   <Link
                     href={`/sales?category=${c.id}`}
                     title={`View ${c.name} Sales Register`}
-                    className="group/s rounded-lg px-1.5 py-1 -mx-1 hover:bg-emerald-50/80 transition-colors min-w-0 text-right"
+                    className="group/s rounded-md px-1 py-0.5 -mr-1 hover:bg-emerald-50/80 transition-colors min-w-0 text-right"
                   >
-                    <div className="flex items-center justify-end gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 group-hover/s:underline">
+                    <div className="flex items-center justify-end gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 group-hover/s:underline leading-none">
                       <span className="truncate">Sales</span>
-                      <ArrowDown className="w-3 h-3 shrink-0" />
+                      <ArrowDown className="w-2.5 h-2.5 shrink-0" />
                     </div>
-                    <div className="text-xs sm:text-sm font-black text-slate-900 font-mono tabular-nums truncate mt-0.5">
+                    <div className="text-xs sm:text-[13px] font-black text-slate-900 font-mono tabular-nums truncate mt-1 leading-none">
                       {formatCurrency(salesAmount)}
                     </div>
                   </Link>
