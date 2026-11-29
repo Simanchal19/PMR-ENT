@@ -874,7 +874,8 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      min="1"
+                      min="0.01"
+                      step="any"
                       required
                       placeholder="e.g. 200"
                       value={cementBags}
@@ -889,8 +890,8 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.5"
-                      min="1"
+                      step="any"
+                      min="0"
                       required
                       placeholder="e.g. 305"
                       value={cementPurchaseRate}
@@ -905,7 +906,7 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      step="1"
+                      step="any"
                       min="0"
                       placeholder="0.00"
                       value={freightAmount}
@@ -968,8 +969,8 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.001"
-                      min="0.1"
+                      step="any"
+                      min="0.001"
                       required
                       placeholder="e.g. 2000"
                       value={rodKg}
@@ -984,8 +985,8 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      step="0.1"
-                      min="1"
+                      step="any"
+                      min="0"
                       required
                       placeholder="e.g. 61.50"
                       value={rodPurchaseRate}
@@ -1000,7 +1001,7 @@ export default function CreatePurchaseBillPage() {
                     </label>
                     <input
                       type="number"
-                      step="1"
+                      step="any"
                       min="0"
                       placeholder="0.00"
                       value={freightAmount}
@@ -1106,7 +1107,8 @@ export default function CreatePurchaseBillPage() {
                           <input
                             type="number"
                             placeholder="Qty"
-                            min="1"
+                            min="0.01"
+                            step="any"
                             value={item.qty}
                             onChange={(e) => handleDailyItemChange(idx, "qty", e.target.value)}
                             className="w-full px-3 py-2 sm:py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
@@ -1121,7 +1123,8 @@ export default function CreatePurchaseBillPage() {
                             <span className="sm:hidden absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold">₹</span>
                             <input
                               type="number"
-                              step="0.1"
+                              step="any"
+                              min="0"
                               placeholder="Cost (₹)"
                               value={item.rate}
                               onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
@@ -1180,7 +1183,7 @@ export default function CreatePurchaseBillPage() {
                     <span className="text-xs text-slate-400 sm:hidden font-semibold">₹</span>
                     <input
                       type="number"
-                      step="1"
+                      step="any"
                       min="0"
                       placeholder="0.00"
                       value={freightAmount}

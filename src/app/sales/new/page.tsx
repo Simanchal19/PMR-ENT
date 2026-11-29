@@ -1298,8 +1298,8 @@ export default function CreateBillPage() {
                             <td className="py-2 px-3">
                               <input
                                 type="number"
-                                min="1"
-                                step="1"
+                                min="0.01"
+                                step="any"
                                 required
                                 placeholder="e.g. 50"
                                 value={item.bags}
@@ -1312,8 +1312,8 @@ export default function CreateBillPage() {
                                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">₹</span>
                                 <input
                                   type="number"
-                                  step="0.5"
-                                  min="1"
+                                  step="any"
+                                  min="0"
                                   required
                                   placeholder="e.g. 340"
                                   value={item.rate}
@@ -1393,8 +1393,8 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Qty (Bags) *</label>
                             <input
                               type="number"
-                              min="1"
-                              step="1"
+                              min="0.01"
+                              step="any"
                               required
                               placeholder="50"
                               value={item.bags}
@@ -1406,8 +1406,8 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Unit Rate (₹) *</label>
                             <input
                               type="number"
-                              step="0.5"
-                              min="1"
+                              step="any"
+                              min="0"
                               required
                               placeholder="340"
                               value={item.rate}
@@ -1537,8 +1537,8 @@ export default function CreateBillPage() {
                             <td className="py-2 px-3">
                               <input
                                 type="number"
-                                step="0.001"
-                                min="0.1"
+                                step="any"
+                                min="0.001"
                                 required
                                 placeholder="e.g. 21"
                                 value={item.kg}
@@ -1551,8 +1551,8 @@ export default function CreateBillPage() {
                                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">₹</span>
                                 <input
                                   type="number"
-                                  step="0.1"
-                                  min="1"
+                                  step="any"
+                                  min="0"
                                   required
                                   placeholder="e.g. 120"
                                   value={item.rate}
@@ -1642,8 +1642,8 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Qty (Kg) *</label>
                             <input
                               type="number"
-                              step="0.001"
-                              min="0.1"
+                              step="any"
+                              min="0.001"
                               required
                               placeholder="21"
                               value={item.kg}
@@ -1655,8 +1655,8 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Unit Rate (₹) *</label>
                             <input
                               type="number"
-                              step="0.1"
-                              min="1"
+                              step="any"
+                              min="0"
                               required
                               placeholder="120"
                               value={item.rate}
@@ -1791,8 +1791,8 @@ export default function CreateBillPage() {
                           <div className="min-w-0">
                             <input
                               type="number"
-                              min="1"
-                              step="1"
+                              min="0.01"
+                              step="any"
                               required
                               placeholder="Qty"
                               value={item.qty}
@@ -1807,7 +1807,7 @@ export default function CreateBillPage() {
                             </span>
                             <input
                               type="number"
-                              step="0.1"
+                              step="any"
                               min="0"
                               required
                               placeholder="0.00"
@@ -1894,8 +1894,8 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Qty *</label>
                             <input
                               type="number"
-                              min="1"
-                              step="1"
+                              min="0.01"
+                              step="any"
                               required
                               placeholder="5"
                               value={item.qty}
@@ -1907,7 +1907,7 @@ export default function CreateBillPage() {
                             <label className="block text-[10px] font-semibold text-slate-600 mb-1">Unit Rate (₹) *</label>
                             <input
                               type="number"
-                              step="0.1"
+                              step="any"
                               min="0"
                               required
                               placeholder="250"
