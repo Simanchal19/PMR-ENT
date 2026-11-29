@@ -4,12 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import {
   Award,
-  BarChart3,
   Calendar,
   ChevronDown,
   Eye,
   FileSpreadsheet,
-  PieChart as PieChartIcon,
   Repeat,
   Search,
   Settings2,
@@ -18,18 +16,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import {
   calculateSalesSummary,
   canEditRewardSettings,
@@ -70,8 +56,7 @@ export default function SalesSummaryPage() {
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
-  // Chart & Section Controls
-  const [chartType, setChartType] = useState<"bar" | "donut">("bar");
+  // Section Controls
   const [rankingSort, setRankingSort] = useState<RankingSortKey>("highest");
 
   // Detailed Customer Records Filters
@@ -321,18 +306,9 @@ export default function SalesSummaryPage() {
             <div key={i} className="h-28 bg-white rounded-xl border border-slate-200" />
           ))}
         </div>
-        <div className="h-72 bg-white rounded-xl border border-slate-200" />
       </div>
     );
   }
-
-  const chartData = summary.category_totals.map((c) => ({
-    name: c.shortLabel,
-    fullLabel: c.label,
-    value: Math.max(0, Number(c.net_amount.toFixed(2))),
-    percentage: Number(c.percentage.toFixed(1)),
-    color: c.color,
-  }));
 
   const actorLabel = currentUser?.fullName
     ? `${currentUser.fullName} (${role.toUpperCase()})`
@@ -546,149 +522,6 @@ export default function SalesSummaryPage() {
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             Met {activeTiers[0] ? formatCurrency(activeTiers[0].min_threshold) : "tier"} threshold
-          </div>
-        </div>
-      </div>
-
-      {/* Category-Wise Sales Overview */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              Category-wise Sales Overview
-            </h2>
-            <p className="text-xs text-slate-500">
-              Net line-item sales (Cement, Steel, Electricals &amp; Other Building Materials) after approved returns
-            </p>
-          </div>
-          <div className="inline-flex bg-slate-100 p-1 rounded-lg text-xs font-semibold self-start sm:self-auto">
-            <button
-              type="button"
-              onClick={() => setChartType("bar")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
-                chartType === "bar"
-                  ? "bg-white text-blue-700 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Bar Chart</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setChartType("donut")}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
-                chartType === "donut"
-                  ? "bg-white text-blue-700 shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <PieChartIcon className="w-3.5 h-3.5" />
-              <span>Donut Chart</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-          {/* Chart Container */}
-          <div className="lg:col-span-6 h-64 w-full min-w-0">
-            <ResponsiveContainer width="100%" height={256}>
-              {chartType === "bar" ? (
-                <BarChart
-                  data={chartData}
-                  layout="vertical"
-                  margin={{ top: 5, right: 24, left: 10, bottom: 5 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
-                  <XAxis
-                    type="number"
-                    tick={{ fontSize: 11, fill: "#64748b" }}
-                    tickFormatter={(v) => `₹${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
-                  />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={105}
-                    tick={{ fontSize: 11, fontWeight: 600, fill: "#1e293b" }}
-                  />
-                  <Tooltip
-                    formatter={(val: any) => [formatCurrency(Number(val)), "Net Sales"]}
-                    contentStyle={{
-                      borderRadius: "10px",
-                      borderColor: "#e2e8f0",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="value" radius={[0, 6, 6, 0]} barSize={26} isAnimationActive={false}>
-                    {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              ) : (
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    dataKey="value"
-                    nameKey="fullLabel"
-                    innerRadius={58}
-                    outerRadius={92}
-                    paddingAngle={3}
-                    isAnimationActive={false}
-                  >
-                    {chartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val: any) => [formatCurrency(Number(val)), "Net Sales"]}
-                    contentStyle={{
-                      borderRadius: "10px",
-                      borderColor: "#e2e8f0",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              )}
-            </ResponsiveContainer>
-          </div>
-
-          {/* 4 Category Cards */}
-          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {summary.category_totals.map((cat) => (
-              <div
-                key={cat.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-2"
-                style={{ borderLeft: `4px solid ${cat.color}` }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-900">{cat.label}</span>
-                  <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
-                    {cat.percentage.toFixed(1)}%
-                  </span>
-                </div>
-                <div className="text-lg font-black text-slate-950 font-mono">
-                  {formatCurrency(cat.net_amount)}
-                </div>
-                <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, Math.max(0, cat.percentage))}%`,
-                      backgroundColor: cat.color,
-                    }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[10px] text-slate-500">
-                  <span>{cat.bill_count} bill(s)</span>
-                  {cat.returns_amount > 0 && (
-                    <span className="text-rose-600 font-semibold">
-                      −{formatCurrency(cat.returns_amount)} ret
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       </div>
