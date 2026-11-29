@@ -437,5 +437,28 @@ export interface HouseEstimate {
   created_at: string;
 }
 
+export type SalesSummaryCategoryId = 'cement' | 'steel' | 'electrical' | 'other';
+
+export type RewardCalculationMethod = 'net_billed' | 'net_paid';
+
+export type RewardType = 'discount' | 'gift' | 'free_delivery' | 'special_pricing' | 'custom';
+
+export interface RewardTier {
+  id: string;
+  tier_name: string;
+  min_threshold: number;
+  reward_description: string;
+  reward_type: RewardType;
+  is_active: boolean;
+  updated_at?: string;
+}
+
+export interface RewardSettings {
+  calculation_method: RewardCalculationMethod;
+  financial_year_start_month: number; // 1-12, default 4 (April)
+  tiers: RewardTier[];
+  updated_at?: string;
+  updated_by?: string;
+}
 
 

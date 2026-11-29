@@ -21,7 +21,8 @@ import {
   Calculator,
   PanelLeftClose,
   PanelLeftOpen,
-  Building2
+  Building2,
+  Award
 } from "lucide-react";
 import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
@@ -136,6 +137,7 @@ export default function Sidebar() {
         { href: "/sales/new", label: "Create Bill", icon: PlusCircle, highlight: true },
         { href: "/sales", label: "Sales & Invoices", icon: Receipt },
         { href: "/customers", label: "Customers & Ledger", icon: Users },
+        { href: "/sales-summary", label: "Sales Summary", icon: Award },
         { href: "/payments", label: "Payments Received", icon: CreditCard },
         { 
           href: "/returns", 

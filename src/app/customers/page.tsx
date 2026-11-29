@@ -24,7 +24,7 @@ import {
   Search, Plus, UserPlus, FileSpreadsheet, Eye, X, Check, Phone, MapPin, 
   Receipt, CreditCard, Printer, Download, ArrowDownRight, ArrowUpRight, 
   Loader2, Building2, CheckCircle2, ShieldCheck, AlertCircle,
-  Sparkles, Layers, RotateCcw, History, ArrowRight, Lock, Edit2
+  Sparkles, Layers, RotateCcw, History, ArrowRight, Lock, Edit2, Award
 } from "lucide-react";
 import * as XLSX from "xlsx";
 
@@ -513,13 +513,23 @@ export default function CustomersPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Add Customer</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Link
+            href="/sales-summary"
+            className="flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-3.5 py-2 rounded-lg text-sm font-semibold shadow-2xs transition-colors"
+          >
+            <Award className="w-4 h-4 text-amber-700" />
+            <span>Sales Summary</span>
+          </Link>
+
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Add Customer</span>
+          </button>
+        </div>
       </div>
 
       {/* Search and Filters */}
