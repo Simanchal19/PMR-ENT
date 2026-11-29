@@ -15,7 +15,17 @@ export async function exportElementToPdf(options: {
   if (!source) throw new Error("Report element not found");
 
   let wrapper: HTMLDivElement | null = null;
+  let metricsFixStyle: HTMLStyleElement | null = null;
   try {
+    // Tailwind preflight sets `img { display: block }`, which breaks html2canvas's FontMetrics
+    // baseline probe (`span` + `img` inside a temporary div) and shifts rendered PDF text ~5px downward.
+    const metricsFixCss =
+      'img[style*="vertical-align: baseline"], img[style*="vertical-align: super"] { display: inline-block !important; }';
+    metricsFixStyle = document.createElement("style");
+    metricsFixStyle.setAttribute("data-pdf-font-metrics-fix", "true");
+    metricsFixStyle.textContent = metricsFixCss;
+    document.head.appendChild(metricsFixStyle);
+
     let html2pdfLib = (window as any).html2pdf;
     if (!html2pdfLib) {
       try {
@@ -71,6 +81,11 @@ export async function exportElementToPdf(options: {
           scrollY: 0,
           width: widthPx,
           windowWidth: widthPx,
+          onclone: (clonedDoc: Document) => {
+            const clonedStyle = clonedDoc.createElement("style");
+            clonedStyle.textContent = metricsFixCss;
+            clonedDoc.head.appendChild(clonedStyle);
+          },
         },
         jsPDF: { unit: "mm", format: "a4", orientation },
         pagebreak: { mode: ["css", "legacy"], avoid: "tr" },
@@ -106,6 +121,7 @@ export async function exportElementToPdf(options: {
     console.warn("PDF generation fell back to print dialog:", err);
     window.print();
   } finally {
+    if (metricsFixStyle && metricsFixStyle.parentNode) metricsFixStyle.parentNode.removeChild(metricsFixStyle);
     if (wrapper && wrapper.parentNode) wrapper.parentNode.removeChild(wrapper);
   }
 }
