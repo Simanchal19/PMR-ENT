@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import {
   Award,
   CreditCard,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   MapPin,
@@ -20,6 +21,7 @@ import {
   REWARD_TYPE_LABELS,
   SUMMARY_CATEGORY_DEFINITIONS,
 } from "@/lib/salesSummary";
+import { exportElementToPdf } from "@/lib/pdfExport";
 import { getBusinessProfile, getPayments, getSupplierPayments } from "@/lib/storage";
 import { Bill, SalesSummaryCategoryId } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
@@ -38,6 +40,9 @@ export default function CustomerSalesProfileModal({
   const [historyEnd, setHistoryEnd] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | SalesSummaryCategoryId>("all");
   const [selectedBillForPreview, setSelectedBillForPreview] = useState<Bill | null>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const businessProfile = useMemo(() => getBusinessProfile(), []);
 
   const profile = useMemo(() => {
     const range =
@@ -82,6 +87,21 @@ export default function CustomerSalesProfileModal({
     XLSX.utils.book_append_sheet(wb, sheet, "Purchase History");
     const safeName = profile.customer_name.replace(/[^a-zA-Z0-9]+/g, "_");
     XLSX.writeFile(wb, `${safeName}_Purchase_History.xlsx`);
+  };
+
+  const handleDownloadPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const safeName = profile.customer_name.replace(/[^a-zA-Z0-9]+/g, "_");
+      await exportElementToPdf({
+        elementId: "customer-sales-profile-pdf",
+        filename: `${safeName}_Sales_Summary_All_Details.pdf`,
+        widthPx: 980,
+        orientation: "portrait",
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   return (
@@ -152,6 +172,16 @@ export default function CustomerSalesProfileModal({
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Export History</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isExportingPdf}
+                aria-label="Download Customer Profile PDF"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isExportingPdf ? "Generating PDF..." : "Download PDF"}</span>
               </button>
               <button
                 type="button"
@@ -302,38 +332,46 @@ export default function CustomerSalesProfileModal({
                   <div className="flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-blue-600" />
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                      Category Breakdown (Lifetime Net)
+                      Category Breakdown — All {profile.category_breakdown.length} Categories (Lifetime Net)
                     </h4>
                   </div>
                   <span className="text-[11px] text-slate-400">Adjusted for approved returns</span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {profile.category_breakdown.map((cat) => (
-                    <div
-                      key={cat.id}
-                      className="p-2.5 rounded-lg border border-slate-200/90 bg-slate-50/60 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700">{cat.label}</span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {formatCurrency(cat.amount)}
-                        </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {profile.category_breakdown.map((cat) => {
+                    const hasSales = Math.abs(cat.amount) > 0.01;
+                    return (
+                      <div
+                        key={cat.id}
+                        className={`p-2.5 rounded-lg border space-y-1.5 transition-colors ${
+                          hasSales
+                            ? "border-slate-300 bg-white shadow-2xs"
+                            : "border-slate-200/80 bg-slate-50/70 opacity-85"
+                        }`}
+                        style={{ borderLeft: `3px solid ${cat.color}` }}
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[11px]">
+                          <span className="font-semibold text-slate-800 truncate">{cat.label}</span>
+                          <span className="font-mono font-bold text-slate-950 whitespace-nowrap">
+                            {formatCurrency(cat.amount)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, cat.percentage))}%`,
+                              backgroundColor: cat.color,
+                            }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-slate-500 text-right font-mono">
+                          {cat.percentage.toFixed(1)}% share
+                        </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all"
-                          style={{
-                            width: `${Math.min(100, Math.max(0, cat.percentage))}%`,
-                            backgroundColor: cat.color,
-                          }}
-                        />
-                      </div>
-                      <div className="text-[10px] text-slate-500 text-right font-mono">
-                        {cat.percentage.toFixed(1)}% share
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -479,10 +517,287 @@ export default function CustomerSalesProfileModal({
         </div>
       </div>
 
+      {/* Printable Full-Detail A4 PDF Template (Offscreen, Cloned by exportElementToPdf) */}
+      <div className="w-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div
+          id="customer-sales-profile-pdf"
+          className="bg-white text-slate-900 p-7 space-y-5 font-sans"
+          style={{ width: "980px" }}
+        >
+          {/* Business Header */}
+          <div className="flex items-start justify-between gap-4 pb-4 border-b-2 border-slate-900">
+            <div className="flex items-start gap-3">
+              <div className="w-12 h-12 rounded-xl bg-slate-900 text-white font-black text-base flex items-center justify-center shrink-0">
+                {businessProfile.shortName || "SSS"}
+              </div>
+              <div>
+                <h1 className="text-xl font-black text-slate-950 tracking-tight uppercase">
+                  {businessProfile.name}
+                </h1>
+                <p className="text-xs font-bold text-slate-700 uppercase">
+                  {businessProfile.tagline}
+                </p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  {businessProfile.address} • Mob: {businessProfile.phone}
+                </p>
+              </div>
+            </div>
+            <div className="text-right text-[11px] text-slate-600 space-y-0.5">
+              {businessProfile.gstin && (
+                <div className="inline-block px-2.5 py-1 rounded bg-slate-100 border border-slate-300 font-mono font-bold text-slate-900">
+                  GSTIN: {businessProfile.gstin}
+                </div>
+              )}
+              {businessProfile.email && <div>Email: {businessProfile.email}</div>}
+              <div>Statement Date: {formatDate(new Date().toISOString().slice(0, 10))}</div>
+            </div>
+          </div>
+
+          {/* Navy Banner */}
+          <div className="bg-slate-900 text-white px-5 py-3 rounded-xl flex items-center justify-between">
+            <div>
+              <div className="text-sm font-black uppercase tracking-wide">
+                Customer Sales Summary &amp; Full Purchase Profile
+              </div>
+              <div className="text-[11px] text-slate-300">
+                Complete Lifetime Category Breakdown, Reward Progress &amp; Itemized Purchase Ledger
+              </div>
+            </div>
+            <div className="text-right text-xs font-semibold text-blue-200">
+              {categoryFilter === "all"
+                ? "All 9 Categories"
+                : SUMMARY_CATEGORY_DEFINITIONS.find((c) => c.id === categoryFilter)?.label}
+              {historyStart || historyEnd
+                ? ` (${historyStart || "Start"} to ${historyEnd || "Today"})`
+                : ""}
+            </div>
+          </div>
+
+          {/* Customer Info & 4 KPIs */}
+          <div className="grid grid-cols-12 gap-4 bg-slate-50 border border-slate-200 rounded-xl p-4">
+            <div className="col-span-5 space-y-1">
+              <div className="text-[10px] font-bold uppercase text-slate-400">
+                Customer Details
+              </div>
+              <div className="text-base font-black text-slate-950 uppercase">
+                {profile.customer_name}
+              </div>
+              <div className="flex items-center gap-3 text-xs text-slate-700">
+                <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-mono font-bold text-[11px]">
+                  {profile.customer_code}
+                </span>
+                {profile.phone && <span className="font-mono">{profile.phone}</span>}
+              </div>
+              {profile.address && (
+                <div className="text-xs text-slate-600">{profile.address}</div>
+              )}
+            </div>
+
+            <div className="col-span-7 grid grid-cols-4 gap-2.5">
+              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                <div className="text-[9px] font-bold uppercase text-slate-500">
+                  Net Lifetime Purchase
+                </div>
+                <div className="text-sm font-black font-mono text-slate-950 mt-1">
+                  {formatCurrency(profile.lifetime_purchase)}
+                </div>
+                <div className="text-[9px] text-slate-500">
+                  Ret: {formatCurrency(profile.lifetime_returns)}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                <div className="text-[9px] font-bold uppercase text-slate-500">
+                  Total Bills
+                </div>
+                <div className="text-sm font-black font-mono text-slate-950 mt-1">
+                  {profile.total_bills}
+                </div>
+                <div className="text-[9px] text-slate-500">
+                  {profile.total_bills > 1 ? "Repeat Customer" : "Single Purchase"}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg p-2.5">
+                <div className="text-[9px] font-bold uppercase text-slate-500">
+                  Total Paid
+                </div>
+                <div className="text-sm font-black font-mono text-emerald-700 mt-1">
+                  {formatCurrency(profile.total_paid)}
+                </div>
+                <div className="text-[9px] text-slate-500">Receipts posted</div>
+              </div>
+              <div className="bg-rose-50 border border-rose-200 rounded-lg p-2.5">
+                <div className="text-[9px] font-bold uppercase text-rose-700">
+                  {profile.outstanding_balance < 0 ? "Advance" : "Outstanding"}
+                </div>
+                <div className="text-sm font-black font-mono text-rose-700 mt-1">
+                  {formatCurrency(Math.abs(profile.outstanding_balance))}
+                </div>
+                <div className="text-[9px] text-rose-600">
+                  {profile.outstanding_balance > 0 ? "Receivable Due" : "Settled"}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Loyalty & Reward Summary */}
+          <div className="border border-amber-200 bg-amber-50/50 rounded-xl p-3.5 flex items-center justify-between gap-4 text-xs">
+            <div>
+              <span className="font-bold uppercase text-amber-900">
+                Loyalty Status:{" "}
+                {profile.current_tier ? profile.current_tier.tier_name : "Not Yet Eligible"}
+              </span>
+              {profile.current_tier && (
+                <span className="ml-2 text-slate-700">
+                  ({REWARD_TYPE_LABELS[profile.current_tier.reward_type]} —{" "}
+                  {profile.current_tier.reward_description})
+                </span>
+              )}
+            </div>
+            <div className="text-right whitespace-nowrap text-slate-700">
+              Basis: <strong>{profile.calculation_method === "net_paid" ? "Net Paid" : "Net Billed"}</strong>{" "}
+              ({formatCurrency(profile.reward_basis_amount)})
+              {profile.next_tier
+                ? ` • ${formatCurrency(profile.amount_to_next_tier)} to ${profile.next_tier.tier_name}`
+                : ""}
+            </div>
+          </div>
+
+          {/* All 9 Categories Breakdown Table */}
+          <div>
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 mb-2">
+              Category Breakdown — All {profile.category_breakdown.length} Categories (Lifetime Net)
+            </h4>
+            <div className="grid grid-cols-3 gap-2">
+              {profile.category_breakdown.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between text-xs bg-slate-50/60"
+                  style={{ borderLeft: `3px solid ${cat.color}` }}
+                >
+                  <div>
+                    <div className="font-bold text-slate-900">{cat.label}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {cat.percentage.toFixed(1)}% share
+                    </div>
+                  </div>
+                  <div className="font-mono font-black text-slate-950">
+                    {formatCurrency(cat.amount)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Detailed Purchase History Table */}
+          <div>
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 mb-2">
+              Detailed Purchase History ({filteredHistory.length} line items)
+            </h4>
+            <table className="w-full text-left text-[11px] border border-slate-200">
+              <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-300">
+                <tr>
+                  <th className="py-2 px-2.5">Bill No</th>
+                  <th className="py-2 px-2.5">Date</th>
+                  <th className="py-2 px-2.5">Product Name</th>
+                  <th className="py-2 px-2.5">Category</th>
+                  <th className="py-2 px-2.5 text-right">Qty</th>
+                  <th className="py-2 px-2.5">Unit</th>
+                  <th className="py-2 px-2.5 text-right">Unit Price</th>
+                  <th className="py-2 px-2.5 text-right">Line Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredHistory.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-4 text-center text-slate-500">
+                      No line items match the selected filter.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredHistory.map((row) => (
+                    <tr key={`pdf-${row.id}`}>
+                      <td className="py-1.5 px-2.5 font-mono font-bold">{row.bill_number}</td>
+                      <td className="py-1.5 px-2.5 whitespace-nowrap">
+                        {formatDate(row.bill_date)}
+                      </td>
+                      <td className="py-1.5 px-2.5 font-semibold">
+                        {row.product_name}
+                        {row.brand ? ` (${row.brand})` : ""}
+                      </td>
+                      <td className="py-1.5 px-2.5">{row.summary_category_label}</td>
+                      <td className="py-1.5 px-2.5 text-right font-mono">{row.quantity}</td>
+                      <td className="py-1.5 px-2.5 font-mono">{row.unit}</td>
+                      <td className="py-1.5 px-2.5 text-right font-mono">
+                        {formatCurrency(row.unit_price)}
+                      </td>
+                      <td className="py-1.5 px-2.5 text-right font-mono font-bold">
+                        {formatCurrency(row.line_total)}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {filteredHistory.length > 0 && (
+                <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300">
+                  <tr>
+                    <td colSpan={7} className="py-2 px-2.5 text-right uppercase text-[10px]">
+                      Filtered Line Items Total:
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-mono font-black">
+                      {formatCurrency(
+                        filteredHistory.reduce((s, r) => s + (Number(r.line_total) || 0), 0)
+                      )}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+
+          {/* Approved Returns Summary (if any) */}
+          {profile.returns.length > 0 && (
+            <div>
+              <h4 className="text-xs font-black uppercase tracking-wider text-rose-700 mb-2">
+                Approved Sales Returns ({profile.returns.length})
+              </h4>
+              <table className="w-full text-left text-[11px] border border-rose-200">
+                <thead className="bg-rose-50 text-rose-800 font-bold uppercase text-[10px] border-b border-rose-200">
+                  <tr>
+                    <th className="py-1.5 px-2.5">Return No</th>
+                    <th className="py-1.5 px-2.5">Date</th>
+                    <th className="py-1.5 px-2.5">Bill No</th>
+                    <th className="py-1.5 px-2.5">Reason / Item</th>
+                    <th className="py-1.5 px-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rose-100">
+                  {profile.returns.map((r) => (
+                    <tr key={`pdf-ret-${r.id}`}>
+                      <td className="py-1.5 px-2.5 font-mono font-bold">{r.return_number}</td>
+                      <td className="py-1.5 px-2.5">{formatDate(r.return_date)}</td>
+                      <td className="py-1.5 px-2.5 font-mono">{r.original_bill_number || "—"}</td>
+                      <td className="py-1.5 px-2.5">{r.item_type || r.reason || "Sales Return"}</td>
+                      <td className="py-1.5 px-2.5 text-right font-mono font-bold text-rose-700">
+                        −{formatCurrency(r.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-[10px] text-slate-500">
+            <span>Generated by {businessProfile.name} ERP</span>
+            <span>Customer Sales Summary — Verified Record</span>
+          </div>
+        </div>
+      </div>
+
       {selectedBillForPreview && (
         <QuickBillDetailModal
           selected={{ kind: "sale", bill: selectedBillForPreview }}
-          businessProfile={getBusinessProfile()}
+          businessProfile={businessProfile}
           payments={getPayments()}
           supplierPayments={getSupplierPayments()}
           onClose={() => setSelectedBillForPreview(null)}

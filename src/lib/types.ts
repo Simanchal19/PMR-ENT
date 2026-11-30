@@ -437,7 +437,7 @@ export interface HouseEstimate {
   created_at: string;
 }
 
-export type SalesSummaryCategoryId = 'cement' | 'steel' | 'electrical' | 'other';
+export type SalesSummaryCategoryId = BillCategory;
 
 export type RewardCalculationMethod = 'net_billed' | 'net_paid';
 

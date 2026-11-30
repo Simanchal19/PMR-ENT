@@ -6,6 +6,7 @@ import {
   Award,
   Calendar,
   ChevronDown,
+  Download,
   Eye,
   FileSpreadsheet,
   Repeat,
@@ -25,8 +26,9 @@ import {
   SalesSummaryResult,
   SUMMARY_CATEGORY_DEFINITIONS,
 } from "@/lib/salesSummary";
+import { exportElementToPdf } from "@/lib/pdfExport";
 import { getClientSession } from "@/lib/auth";
-import { getStoredUserRole } from "@/lib/storage";
+import { getBusinessProfile, getStoredUserRole } from "@/lib/storage";
 import { toYMD } from "@/lib/period";
 import {
   AuthUser,
@@ -71,7 +73,9 @@ export default function SalesSummaryPage() {
   const [showRewardModal, setShowRewardModal] = useState(false);
   const [profileTarget, setProfileTarget] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const businessProfile = useMemo(() => getBusinessProfile(), []);
 
   useEffect(() => {
     setRole(getStoredUserRole());
@@ -167,14 +171,7 @@ export default function SalesSummaryPage() {
       }
 
       if (categoryFilter !== "all") {
-        const val =
-          categoryFilter === "cement"
-            ? c.cement_total
-            : categoryFilter === "steel"
-            ? c.steel_total
-            : categoryFilter === "electrical"
-            ? c.electrical_total
-            : c.other_total;
+        const val = c.category_totals[categoryFilter] || 0;
         if (Math.abs(val) < 0.01 && !c.categories_present.includes(categoryFilter)) {
           return false;
         }
@@ -228,28 +225,33 @@ export default function SalesSummaryPage() {
 
     const wb = XLSX.utils.book_new();
     const mapCustomerRows = (rows: typeof summary.customers) =>
-      rows.map((c, idx) => ({
-        Rank: idx + 1,
-        "Customer Code": c.customer_code,
-        "Customer Name": c.customer_name,
-        "Phone Number": c.phone || "-",
-        "Cement Purchase (₹)": Number(c.cement_total.toFixed(2)),
-        "Steel Purchase (₹)": Number(c.steel_total.toFixed(2)),
-        "Electricals Purchase (₹)": Number(c.electrical_total.toFixed(2)),
-        "Other Building Materials (₹)": Number(c.other_total.toFixed(2)),
-        "Approved Returns Deducted (₹)": Number(c.returns_total.toFixed(2)),
-        "Net Total Purchase (₹)": Number(c.net_purchase_total.toFixed(2)),
-        "Period Paid (₹)": Number(c.period_paid_total.toFixed(2)),
-        "Outstanding Balance (₹)": Number(c.outstanding_balance.toFixed(2)),
-        "Number of Bills": c.bill_count,
-        "Last Purchase Date": c.last_purchase_date
-          ? formatDate(c.last_purchase_date)
-          : "-",
-        "Reward Tier": c.current_tier?.tier_name || "Not Eligible",
-        "Next Tier Remaining (₹)": c.next_tier
-          ? Number(c.amount_to_next_tier.toFixed(2))
-          : 0,
-      }));
+      rows.map((c, idx) => {
+        const catEntries: Record<string, number> = {};
+        for (const def of SUMMARY_CATEGORY_DEFINITIONS) {
+          catEntries[`${def.shortLabel} (₹)`] = Number(
+            (c.category_totals[def.id] || 0).toFixed(2)
+          );
+        }
+        return {
+          Rank: idx + 1,
+          "Customer Code": c.customer_code,
+          "Customer Name": c.customer_name,
+          "Phone Number": c.phone || "-",
+          ...catEntries,
+          "Approved Returns Deducted (₹)": Number(c.returns_total.toFixed(2)),
+          "Net Total Purchase (₹)": Number(c.net_purchase_total.toFixed(2)),
+          "Period Paid (₹)": Number(c.period_paid_total.toFixed(2)),
+          "Outstanding Balance (₹)": Number(c.outstanding_balance.toFixed(2)),
+          "Number of Bills": c.bill_count,
+          "Last Purchase Date": c.last_purchase_date
+            ? formatDate(c.last_purchase_date)
+            : "-",
+          "Reward Tier": c.current_tier?.tier_name || "Not Eligible",
+          "Next Tier Remaining (₹)": c.next_tier
+            ? Number(c.amount_to_next_tier.toFixed(2))
+            : 0,
+        };
+      });
 
     if (kind === "all" || kind === "customer_summary") {
       XLSX.utils.book_append_sheet(
@@ -295,6 +297,21 @@ export default function SalesSummaryPage() {
 
     const slug = resolvedRange.preset;
     XLSX.writeFile(wb, `Sales_Summary_${kind}_${slug}_${toYMD(new Date())}.xlsx`);
+  };
+
+  const handleDownloadPdf = async () => {
+    setIsExportingPdf(true);
+    setShowExportMenu(false);
+    try {
+      await exportElementToPdf({
+        elementId: "sales-summary-report-pdf",
+        filename: `Sales_Summary_All_Details_${resolvedRange.preset}_${toYMD(new Date())}.pdf`,
+        widthPx: 1180,
+        orientation: "landscape",
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   if (!summary) {
@@ -443,6 +460,17 @@ export default function SalesSummaryPage() {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadPdf}
+            disabled={isExportingPdf}
+            aria-label="Download Sales Summary PDF"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{isExportingPdf ? "Generating PDF..." : "Download PDF"}</span>
+          </button>
         </div>
       </div>
 
@@ -779,27 +807,31 @@ export default function SalesSummaryPage() {
 
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-[11px]">
+          <table className="w-full text-left text-[11px] min-w-max">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="py-2.5 px-2">Code</th>
-                <th className="py-2.5 px-2">Customer Name</th>
-                <th className="py-2.5 px-2">Phone</th>
-                <th className="py-2.5 px-2 text-right">Cement</th>
-                <th className="py-2.5 px-2 text-right">Steel</th>
-                <th className="py-2.5 px-2 text-right">Electricals</th>
-                <th className="py-2.5 px-2 text-right">Other Mat.</th>
-                <th className="py-2.5 px-2 text-right">Total Value</th>
-                <th className="py-2.5 px-2 text-center">Bills</th>
-                <th className="py-2.5 px-2">Last Date</th>
-                <th className="py-2.5 px-2 min-w-[135px]">Reward Status</th>
-                <th className="py-2.5 px-2 text-center">Action</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Code</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Customer Name</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Phone</th>
+                {SUMMARY_CATEGORY_DEFINITIONS.map((cat) => (
+                  <th key={cat.id} className="py-2.5 px-2 text-right whitespace-nowrap">
+                    {cat.shortLabel}
+                  </th>
+                ))}
+                <th className="py-2.5 px-2 text-right whitespace-nowrap">Total Value</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap">Bills</th>
+                <th className="py-2.5 px-2 whitespace-nowrap">Last Date</th>
+                <th className="py-2.5 px-2 min-w-[135px] whitespace-nowrap">Reward Status</th>
+                <th className="py-2.5 px-2 text-center whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-800">
               {filteredCustomers.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-10 text-center text-slate-400 text-xs">
+                  <td
+                    colSpan={SUMMARY_CATEGORY_DEFINITIONS.length + 8}
+                    className="py-10 text-center text-slate-400 text-xs"
+                  >
                     No customer sales records match the current filters.
                   </td>
                 </tr>
@@ -809,24 +841,25 @@ export default function SalesSummaryPage() {
                     <td className="py-2.5 px-2 font-mono text-slate-500 whitespace-nowrap">
                       {c.customer_code}
                     </td>
-                    <td className="py-2.5 px-2 font-bold text-slate-900 uppercase">
+                    <td className="py-2.5 px-2 font-bold text-slate-900 uppercase whitespace-nowrap">
                       {c.customer_name}
                     </td>
                     <td className="py-2.5 px-2 font-mono text-slate-600 whitespace-nowrap">
                       {c.phone || "—"}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-mono">
-                      {formatCurrency(c.cement_total)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono">
-                      {formatCurrency(c.steel_total)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono">
-                      {formatCurrency(c.electrical_total)}
-                    </td>
-                    <td className="py-2.5 px-2 text-right font-mono">
-                      {formatCurrency(c.other_total)}
-                    </td>
+                    {SUMMARY_CATEGORY_DEFINITIONS.map((cat) => {
+                      const amt = c.category_totals[cat.id] || 0;
+                      return (
+                        <td
+                          key={cat.id}
+                          className={`py-2.5 px-2 text-right font-mono whitespace-nowrap ${
+                            Math.abs(amt) > 0.01 ? "text-slate-900 font-semibold" : "text-slate-400"
+                          }`}
+                        >
+                          {formatCurrency(amt)}
+                        </td>
+                      );
+                    })}
                     <td className="py-2.5 px-2 text-right font-mono font-black text-blue-950 whitespace-nowrap">
                       {formatCurrency(c.net_purchase_total)}
                     </td>
@@ -917,32 +950,23 @@ export default function SalesSummaryPage() {
                   </div>
                 </div>
 
-                {/* 2x2 Category Breakdown Grid */}
-                <div className="grid grid-cols-2 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100 text-[11px]">
-                  <div className="flex justify-between gap-1">
-                    <span className="text-slate-500">Cement:</span>
-                    <span className="font-mono font-bold text-slate-800">
-                      {formatCurrency(c.cement_total)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-1">
-                    <span className="text-slate-500">Steel:</span>
-                    <span className="font-mono font-bold text-slate-800">
-                      {formatCurrency(c.steel_total)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-1">
-                    <span className="text-slate-500">Elect:</span>
-                    <span className="font-mono font-bold text-slate-800">
-                      {formatCurrency(c.electrical_total)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-1">
-                    <span className="text-slate-500">Other:</span>
-                    <span className="font-mono font-bold text-slate-800">
-                      {formatCurrency(c.other_total)}
-                    </span>
-                  </div>
+                {/* All 9 Categories Breakdown Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 bg-slate-50 p-2 rounded-lg border border-slate-100 text-[10px]">
+                  {SUMMARY_CATEGORY_DEFINITIONS.map((cat) => {
+                    const amt = c.category_totals[cat.id] || 0;
+                    return (
+                      <div key={cat.id} className="flex justify-between gap-1">
+                        <span className="text-slate-500 truncate">{cat.shortLabel}:</span>
+                        <span
+                          className={`font-mono font-bold shrink-0 ${
+                            Math.abs(amt) > 0.01 ? "text-slate-900" : "text-slate-400"
+                          }`}
+                        >
+                          {formatCurrency(amt)}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Reward Status + View Details */}
@@ -977,6 +1001,170 @@ export default function SalesSummaryPage() {
               </div>
             ))
           )}
+        </div>
+      </div>
+
+      {/* Printable Complete Sales Summary Landscape A4 PDF Template */}
+      <div className="w-0 h-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        <div
+          id="sales-summary-report-pdf"
+          className="bg-white text-slate-900 p-7 space-y-5 font-sans"
+          style={{ width: "1180px" }}
+        >
+          {/* Business Header */}
+          <div className="flex items-start justify-between gap-4 pb-3 border-b-2 border-slate-900">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-xl bg-slate-900 text-white font-black text-sm flex items-center justify-center shrink-0">
+                {businessProfile.shortName || "SSS"}
+              </div>
+              <div>
+                <h1 className="text-lg font-black text-slate-950 uppercase">
+                  {businessProfile.name}
+                </h1>
+                <p className="text-xs font-bold text-slate-700 uppercase">
+                  {businessProfile.tagline}
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  {businessProfile.address} • Mob: {businessProfile.phone}
+                </p>
+              </div>
+            </div>
+            <div className="text-right text-[11px] text-slate-600 space-y-0.5">
+              {businessProfile.gstin && (
+                <div className="inline-block px-2 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono font-bold text-slate-900">
+                  GSTIN: {businessProfile.gstin}
+                </div>
+              )}
+              <div>Period: {resolvedRange.label}</div>
+              <div>Printed: {formatDate(toYMD(new Date()))}</div>
+            </div>
+          </div>
+
+          {/* Banner */}
+          <div className="bg-slate-900 text-white px-5 py-2.5 rounded-xl flex items-center justify-between">
+            <div>
+              <div className="text-sm font-black uppercase">
+                Sales Summary Report — All 9 Categories &amp; Customer Performance
+              </div>
+              <div className="text-[11px] text-slate-300">
+                Reward Qualification Basis:{" "}
+                {rewardSettings.calculation_method === "net_paid"
+                  ? "Net Paid Sales (Receipts)"
+                  : "Net Billed Sales (After Returns)"}
+              </div>
+            </div>
+            <div className="text-xs font-bold text-blue-200">
+              {filteredCustomers.length} Customer(s)
+            </div>
+          </div>
+
+          {/* 4 KPI Summary Row */}
+          <div className="grid grid-cols-4 gap-3">
+            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Total Sales (Net)</div>
+              <div className="text-lg font-black font-mono text-slate-950 mt-0.5">
+                {formatCurrency(summary.total_net_sales)}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                Gross {formatCurrency(summary.total_gross_sales)} − Returns {formatCurrency(summary.total_returns)}
+              </div>
+            </div>
+            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Active Customers</div>
+              <div className="text-lg font-black font-mono text-slate-950 mt-0.5">
+                {summary.total_customers}
+              </div>
+              <div className="text-[10px] text-slate-500">
+                {summary.registered_customers_count} registered parties
+              </div>
+            </div>
+            <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Repeat Customers</div>
+              <div className="text-lg font-black font-mono text-slate-950 mt-0.5">
+                {summary.repeat_customers}
+              </div>
+              <div className="text-[10px] text-slate-500">&gt; 1 posted bill in range</div>
+            </div>
+            <div className="border border-amber-200 rounded-lg p-3 bg-amber-50/50">
+              <div className="text-[10px] font-bold uppercase text-amber-800">Reward Eligible</div>
+              <div className="text-lg font-black font-mono text-amber-900 mt-0.5">
+                {summary.reward_eligible_customers}
+              </div>
+              <div className="text-[10px] text-amber-700">Qualified for loyalty tier</div>
+            </div>
+          </div>
+
+          {/* All 9 Category Sales Summary Grid */}
+          <div>
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 mb-2">
+              Category Totals — All {summary.category_totals.length} ERP Categories
+            </h4>
+            <div className="grid grid-cols-3 gap-2">
+              {summary.category_totals.map((cat) => (
+                <div
+                  key={`pdf-cat-${cat.id}`}
+                  className="border border-slate-200 rounded-lg px-3 py-2 flex items-center justify-between text-xs bg-slate-50/60"
+                  style={{ borderLeft: `3px solid ${cat.color}` }}
+                >
+                  <div>
+                    <div className="font-bold text-slate-900">{cat.label}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {cat.bill_count} bill(s) • {cat.percentage.toFixed(1)}%
+                      {cat.returns_amount > 0 ? ` • Ret: −${formatCurrency(cat.returns_amount)}` : ""}
+                    </div>
+                  </div>
+                  <div className="font-mono font-black text-slate-950">
+                    {formatCurrency(cat.net_amount)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Complete 9-Category Customer Sales Records Table */}
+          <div>
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 mb-2">
+              Customer Sales Records ({filteredCustomers.length})
+            </h4>
+            <table className="w-full text-left text-[10px] border border-slate-200">
+              <thead className="bg-slate-100 text-slate-700 font-bold uppercase border-b border-slate-300">
+                <tr>
+                  <th className="py-2 px-1.5">Code</th>
+                  <th className="py-2 px-1.5">Customer</th>
+                  {SUMMARY_CATEGORY_DEFINITIONS.map((cat) => (
+                    <th key={`pdf-th-${cat.id}`} className="py-2 px-1.5 text-right">
+                      {cat.shortLabel}
+                    </th>
+                  ))}
+                  <th className="py-2 px-1.5 text-right">Net Total</th>
+                  <th className="py-2 px-1.5 text-center">Bills</th>
+                  <th className="py-2 px-1.5">Reward Tier</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {filteredCustomers.map((c) => (
+                  <tr key={`pdf-row-${c.customer_id}`}>
+                    <td className="py-1.5 px-1.5 font-mono">{c.customer_code}</td>
+                    <td className="py-1.5 px-1.5 font-bold uppercase">{c.customer_name}</td>
+                    {SUMMARY_CATEGORY_DEFINITIONS.map((cat) => (
+                      <td key={`pdf-cell-${c.customer_id}-${cat.id}`} className="py-1.5 px-1.5 text-right font-mono">
+                        {formatCurrency(c.category_totals[cat.id] || 0)}
+                      </td>
+                    ))}
+                    <td className="py-1.5 px-1.5 text-right font-mono font-black">
+                      {formatCurrency(c.net_purchase_total)}
+                    </td>
+                    <td className="py-1.5 px-1.5 text-center font-mono font-bold">
+                      {c.bill_count}
+                    </td>
+                    <td className="py-1.5 px-1.5 font-semibold">
+                      {c.current_tier ? c.current_tier.tier_name : "Standard"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 

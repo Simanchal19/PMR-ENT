@@ -10,7 +10,6 @@ import {
 import { DateRange, isDateInRange, toYMD, ymdToDisplay } from "./period";
 import {
   Bill,
-  BillCategory,
   Customer,
   Payment,
   RewardCalculationMethod,
@@ -31,14 +30,12 @@ export interface SummaryCategoryDefinition {
   shortLabel: string;
   color: string;
   badgeClass: string;
-  billCategories: BillCategory[];
   keywords: string[];
 }
 
 /**
- * Extensible category mapping linking detailed ERP bill/item categories
- * into clean summary buckets (Cement, Steel, Electricals, Other Building Materials).
- * Additional summary categories can be appended here without disrupting existing records.
+ * All 9 ERP product categories aligned with BILL_CATEGORIES so every category's
+ * sales and returns are tracked individually rather than grouped together.
  */
 export const SUMMARY_CATEGORY_DEFINITIONS: SummaryCategoryDefinition[] = [
   {
@@ -47,37 +44,91 @@ export const SUMMARY_CATEGORY_DEFINITIONS: SummaryCategoryDefinition[] = [
     shortLabel: "Cement",
     color: "#16A34A",
     badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    billCategories: ["cement"],
-    keywords: ["cement", "lnt", "shree", "dalmia", "roofon", "marbal"],
+    keywords: ["cement", "lnt", "shree", "dalmia", "roofon", "marbal", "ultratech", "acc"],
   },
   {
-    id: "steel",
-    label: "Steel",
-    shortLabel: "Steel",
+    id: "rod",
+    label: "Rod / Steel",
+    shortLabel: "Rod / Steel",
     color: "#D97706",
     badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
-    billCategories: ["rod"],
     keywords: ["rod", "steel", "tmt", "rebar", "binding wire"],
   },
   {
-    id: "electrical",
-    label: "Electricals",
-    shortLabel: "Electricals",
+    id: "daily",
+    label: "Electrical / Daily",
+    shortLabel: "Electrical",
     color: "#2563EB",
     badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
-    billCategories: ["daily"],
-    keywords: ["daily", "elect", "wire", "switch", "mcb", "conduit", "cable", "led", "fan"],
+    keywords: ["daily", "elect", "wire", "switch", "mcb", "cable", "led", "fan", "bulb"],
   },
   {
-    id: "other",
-    label: "Other Building Materials",
-    shortLabel: "Other Materials",
+    id: "plumbing",
+    label: "Plumbing",
+    shortLabel: "Plumbing",
+    color: "#0891B2",
+    badgeClass: "bg-cyan-50 text-cyan-800 border-cyan-200",
+    keywords: ["plumb", "pipe", "pvc", "cpvc", "upvc", "valve", "elbow", "tee", "conduit"],
+  },
+  {
+    id: "hardware",
+    label: "Hardware Accessories",
+    shortLabel: "Hardware",
+    color: "#475569",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+    keywords: ["hardware", "tool", "fastener", "nail", "screw", "bolt", "lock", "hinge"],
+  },
+  {
+    id: "paints",
+    label: "Putty & Paints",
+    shortLabel: "Putty & Paints",
+    color: "#C026D3",
+    badgeClass: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200",
+    keywords: ["paint", "putty", "primer", "distemper", "emulsion", "enamel", "color"],
+  },
+  {
+    id: "machinery",
+    label: "Motor & Machinery",
+    shortLabel: "Motor & Mach.",
+    color: "#EA580C",
+    badgeClass: "bg-orange-50 text-orange-700 border-orange-200",
+    keywords: ["motor", "machinery", "pump", "cutter", "drill", "vibrator", "compressor"],
+  },
+  {
+    id: "ceramic",
+    label: "CP & Ceramic Items",
+    shortLabel: "CP & Ceramic",
+    color: "#0D9488",
+    badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
+    keywords: ["ceramic", "sanitary", "tile", "commode", "washbasin", "faucet", "tap", "cp "],
+  },
+  {
+    id: "mix",
+    label: "Mix & Miscellaneous",
+    shortLabel: "Mix & Misc",
     color: "#6366F1",
     badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
-    billCategories: ["mix", "plumbing", "hardware", "paints", "machinery", "ceramic"],
-    keywords: [],
+    keywords: ["mix", "misc", "general"],
   },
 ];
+
+const SUMMARY_CATEGORY_BY_ID = new Map<SalesSummaryCategoryId, SummaryCategoryDefinition>(
+  SUMMARY_CATEGORY_DEFINITIONS.map((d) => [d.id, d])
+);
+
+export function createEmptyCategoryBuckets(): Record<SalesSummaryCategoryId, number> {
+  return {
+    cement: 0,
+    rod: 0,
+    daily: 0,
+    plumbing: 0,
+    hardware: 0,
+    paints: 0,
+    machinery: 0,
+    ceramic: 0,
+    mix: 0,
+  };
+}
 
 export const REWARD_TYPE_LABELS: Record<RewardType, string> = {
   discount: "Discount",
@@ -231,7 +282,7 @@ export function saveRewardSettings(
 
 /**
  * Map a bill category, line-item category string, or item description
- * into one of the 4 structured Sales Summary categories.
+ * into one of the 9 ERP Sales Summary categories.
  */
 export function mapToSummaryCategory(
   rawCategory?: string | null,
@@ -240,18 +291,26 @@ export function mapToSummaryCategory(
   const cat = (rawCategory || "").trim().toLowerCase();
   const text = (itemNameOrReason || "").trim().toLowerCase();
 
+  // Exact match against the 9 canonical category IDs first (e.g. 'machinery', 'plumbing', etc.)
+  if (cat && SUMMARY_CATEGORY_BY_ID.has(cat as SalesSummaryCategoryId)) {
+    return cat as SalesSummaryCategoryId;
+  }
+
+  // Common display/alias strings before keyword fallback
+  if (cat === "steel" || cat === "rod / steel" || cat === "rod/steel") return "rod";
+  if (cat === "electrical" || cat === "electricals" || cat === "electrical / daily") return "daily";
+
   for (const def of SUMMARY_CATEGORY_DEFINITIONS) {
-    if (def.id === "other") continue;
-    if (def.billCategories.includes(cat as BillCategory)) return def.id;
+    if (def.id === "mix") continue;
     if (cat && def.keywords.some((kw) => cat.includes(kw))) return def.id;
   }
 
   for (const def of SUMMARY_CATEGORY_DEFINITIONS) {
-    if (def.id === "other") continue;
+    if (def.id === "mix") continue;
     if (text && def.keywords.some((kw) => text.includes(kw))) return def.id;
   }
 
-  return "other";
+  return "mix";
 }
 
 export type SalesSummaryDatePreset = "all" | "fy" | "this_month" | "this_week" | "custom";
@@ -358,10 +417,7 @@ export interface CustomerSalesSummaryRow {
   address: string;
   is_linked: boolean;
   is_unidentified: boolean;
-  cement_total: number;
-  steel_total: number;
-  electrical_total: number;
-  other_total: number;
+  category_totals: Record<SalesSummaryCategoryId, number>;
   gross_purchase_total: number;
   returns_total: number;
   net_purchase_total: number;
@@ -400,12 +456,7 @@ export interface SalesSummaryResult {
  * or double-counted SERVICE lines.
  */
 function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, number> {
-  const buckets: Record<SalesSummaryCategoryId, number> = {
-    cement: 0,
-    steel: 0,
-    electrical: 0,
-    other: 0,
-  };
+  const buckets = createEmptyCategoryBuckets();
 
   const billTotal = Number(bill.total_amount) || 0;
   const fallbackBucket = mapToSummaryCategory(bill.bill_category);
@@ -550,14 +601,8 @@ export function calculateSalesSummary(
     opening_balance: number;
     is_linked: boolean;
     is_unidentified: boolean;
-    cement_gross: number;
-    steel_gross: number;
-    electrical_gross: number;
-    other_gross: number;
-    cement_ret: number;
-    steel_ret: number;
-    electrical_ret: number;
-    other_ret: number;
+    cat_gross: Record<SalesSummaryCategoryId, number>;
+    cat_ret: Record<SalesSummaryCategoryId, number>;
     gross_purchase_total: number;
     returns_total: number;
     period_paid_total: number;
@@ -587,14 +632,8 @@ export function calculateSalesSummary(
     opening_balance: c?.opening_balance || 0,
     is_linked: linked,
     is_unidentified: Boolean(c?.is_unidentified),
-    cement_gross: 0,
-    steel_gross: 0,
-    electrical_gross: 0,
-    other_gross: 0,
-    cement_ret: 0,
-    steel_ret: 0,
-    electrical_ret: 0,
-    other_ret: 0,
+    cat_gross: createEmptyCategoryBuckets(),
+    cat_ret: createEmptyCategoryBuckets(),
     gross_purchase_total: 0,
     returns_total: 0,
     period_paid_total: 0,
@@ -630,24 +669,12 @@ export function calculateSalesSummary(
   };
 
   // Global category accumulators for the active date range
-  const catGross: Record<SalesSummaryCategoryId, number> = {
-    cement: 0,
-    steel: 0,
-    electrical: 0,
-    other: 0,
-  };
-  const catRet: Record<SalesSummaryCategoryId, number> = {
-    cement: 0,
-    steel: 0,
-    electrical: 0,
-    other: 0,
-  };
-  const catBillSets: Record<SalesSummaryCategoryId, Set<string>> = {
-    cement: new Set(),
-    steel: new Set(),
-    electrical: new Set(),
-    other: new Set(),
-  };
+  const catGross = createEmptyCategoryBuckets();
+  const catRet = createEmptyCategoryBuckets();
+  const catBillSets = {} as Record<SalesSummaryCategoryId, Set<string>>;
+  for (const def of SUMMARY_CATEGORY_DEFINITIONS) {
+    catBillSets[def.id] = new Set<string>();
+  }
 
   let totalGrossSales = 0;
   let totalReturns = 0;
@@ -671,22 +698,14 @@ export function calculateSalesSummary(
       }
 
       const split = splitBillAmountByCategory(b);
-      acc.cement_gross += split.cement;
-      acc.steel_gross += split.steel;
-      acc.electrical_gross += split.electrical;
-      acc.other_gross += split.other;
-
-      catGross.cement += split.cement;
-      catGross.steel += split.steel;
-      catGross.electrical += split.electrical;
-      catGross.other += split.other;
-
-      (Object.keys(split) as SalesSummaryCategoryId[]).forEach((k) => {
+      for (const k of Object.keys(split) as SalesSummaryCategoryId[]) {
+        acc.cat_gross[k] += split[k];
+        catGross[k] += split[k];
         if (Math.abs(split[k]) > MONEY_EPSILON) {
           acc.catSet.add(k);
           catBillSets[k].add(b.id);
         }
-      });
+      }
     }
   }
 
@@ -709,10 +728,7 @@ export function calculateSalesSummary(
       );
 
       catRet[catId] += rAmt;
-      if (catId === "cement") acc.cement_ret += rAmt;
-      else if (catId === "steel") acc.steel_ret += rAmt;
-      else if (catId === "electrical") acc.electrical_ret += rAmt;
-      else acc.other_ret += rAmt;
+      acc.cat_ret[catId] += rAmt;
     }
   }
 
@@ -733,10 +749,10 @@ export function calculateSalesSummary(
   let rewardEligibleCustomers = 0;
 
   custMap.forEach((acc) => {
-    const cementNet = acc.cement_gross - acc.cement_ret;
-    const steelNet = acc.steel_gross - acc.steel_ret;
-    const electricalNet = acc.electrical_gross - acc.electrical_ret;
-    const otherNet = acc.other_gross - acc.other_ret;
+    const categoryTotals = createEmptyCategoryBuckets();
+    for (const def of SUMMARY_CATEGORY_DEFINITIONS) {
+      categoryTotals[def.id] = acc.cat_gross[def.id] - acc.cat_ret[def.id];
+    }
     const netPurchaseTotal = acc.gross_purchase_total - acc.returns_total;
 
     const lifetimeNetBilled =
@@ -773,10 +789,7 @@ export function calculateSalesSummary(
       address: acc.address,
       is_linked: acc.is_linked,
       is_unidentified: acc.is_unidentified,
-      cement_total: cementNet,
-      steel_total: steelNet,
-      electrical_total: electricalNet,
-      other_total: otherNet,
+      category_totals: categoryTotals,
       gross_purchase_total: acc.gross_purchase_total,
       returns_total: acc.returns_total,
       net_purchase_total: netPurchaseTotal,
@@ -934,21 +947,15 @@ export function getCustomerSalesProfile(
   }
 
   const billById = new Map(allBills.map((b) => [b.id, b]));
-  const catNet: Record<SalesSummaryCategoryId, number> = {
-    cement: 0,
-    steel: 0,
-    electrical: 0,
-    other: 0,
-  };
+  const catNet = createEmptyCategoryBuckets();
 
   let lifetimeGross = 0;
   for (const b of allBills) {
     lifetimeGross += Number(b.total_amount) || 0;
     const split = splitBillAmountByCategory(b);
-    catNet.cement += split.cement;
-    catNet.steel += split.steel;
-    catNet.electrical += split.electrical;
-    catNet.other += split.other;
+    for (const k of Object.keys(split) as SalesSummaryCategoryId[]) {
+      catNet[k] += split[k];
+    }
   }
 
   let lifetimeReturns = 0;
@@ -1004,7 +1011,7 @@ export function getCustomerSalesProfile(
 
     if (itemsToRender.length === 0) {
       const catId = mapToSummaryCategory(b.bill_category);
-      const def = SUMMARY_CATEGORY_DEFINITIONS.find((d) => d.id === catId)!;
+      const def = SUMMARY_CATEGORY_BY_ID.get(catId)!;
       purchaseHistory.push({
         id: `${b.id}-summary`,
         bill_id: b.id,
@@ -1027,7 +1034,7 @@ export function getCustomerSalesProfile(
         it.item_category || b.bill_category,
         it.item_name
       );
-      const def = SUMMARY_CATEGORY_DEFINITIONS.find((d) => d.id === catId)!;
+      const def = SUMMARY_CATEGORY_BY_ID.get(catId)!;
       purchaseHistory.push({
         id: it.id || `${b.id}-${Math.random()}`,
         bill_id: b.id,
