@@ -42,8 +42,6 @@ import {
   Zap,
   Building2,
   CreditCard,
-  Receipt,
-  Percent,
   Layers,
   Droplet,
   Wrench,
@@ -93,10 +91,6 @@ export default function CreatePurchaseBillPage() {
   const [notes, setNotes] = useState("");
   const [successBill, setSuccessBill] = useState<PurchaseBill | null>(null);
 
-  // GST Tax States (Odisha Intra-State split: 50% CGST + 50% SGST)
-  const [taxType, setTaxType] = useState<"intra_state" | "inter_state">("intra_state");
-  const [gstRate, setGstRate] = useState<number>(28); // Default 28% for Cement (14% CGST + 14% SGST)
-
   // Cement Fields
   const [cementType, setCementType] = useState("LNT");
   const [cementBags, setCementBags] = useState("");
@@ -133,13 +127,6 @@ export default function CreatePurchaseBillPage() {
 
   const handleCategorySelect = (newCat: BillCategory) => {
     setCategory(newCat);
-    if (newCat === "cement") {
-      setGstRate(28); // Standard Cement GST: 28% (14% CGST + 14% SGST)
-    } else if (newCat === "rod") {
-      setGstRate(18); // Standard TMT Rods GST: 18% (9% CGST + 9% SGST)
-    } else {
-      setGstRate(18); // Standard Electrical GST: 18% (9% CGST + 9% SGST)
-    }
   };
 
   const loadAll = () => {
@@ -188,8 +175,6 @@ export default function CreatePurchaseBillPage() {
       const catParam = params.get("category");
       if (catParam && BILL_CATEGORIES.some((c) => c.id === catParam)) {
         setCategory(catParam as BillCategory);
-        if (catParam === "cement") setGstRate(28);
-        else setGstRate(18);
       }
     }
     window.addEventListener("tpm_data_updated", loadAll);
@@ -206,7 +191,7 @@ export default function CreatePurchaseBillPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Totals & GST calculation
+  // Totals calculation (no GST tax added on purchase entry)
   const cementSubtotal = (parseFloat(cementBags) || 0) * (parseFloat(cementPurchaseRate) || 0);
   const rodSubtotal = (parseFloat(rodKg) || 0) * (parseFloat(rodPurchaseRate) || 0);
   const dailySubtotal = dailyItems.reduce((acc, it) => acc + (it.amount || 0), 0);
@@ -215,23 +200,7 @@ export default function CreatePurchaseBillPage() {
     category === "cement" ? cementSubtotal : category === "rod" ? rodSubtotal : dailySubtotal;
   const freight = parseFloat(freightAmount) || 0;
 
-  // Split into CGST & SGST (50% each for Intra-State) or IGST (100% for Inter-State)
-  const cgstRate = taxType === "intra_state" ? Number((gstRate / 2).toFixed(2)) : 0;
-  const sgstRate = taxType === "intra_state" ? Number((gstRate / 2).toFixed(2)) : 0;
-  const igstRate = taxType === "inter_state" ? gstRate : 0;
-
-  const cgstAmount =
-    taxType === "intra_state" ? Number(((itemsSubtotal * cgstRate) / 100).toFixed(2)) : 0;
-  const sgstAmount =
-    taxType === "intra_state" ? Number(((itemsSubtotal * sgstRate) / 100).toFixed(2)) : 0;
-  const igstAmount =
-    taxType === "inter_state" ? Number(((itemsSubtotal * igstRate) / 100).toFixed(2)) : 0;
-  const totalTax =
-    taxType === "intra_state"
-      ? Number((cgstAmount + sgstAmount).toFixed(2))
-      : Number(igstAmount.toFixed(2));
-
-  const currentTotal = Number((itemsSubtotal + freight + totalTax).toFixed(2));
+  const currentTotal = Number((itemsSubtotal + freight).toFixed(2));
 
   const matchingSuppliers = useMemo(() => {
     const q = supplierSearch.trim().toLowerCase();
@@ -251,12 +220,6 @@ export default function CreatePurchaseBillPage() {
     setSelectedSupplierId(s.id);
     setSupplierSearch(s.name);
     setIsDropdownOpen(false);
-    // If supplier GSTIN is present and outside Odisha (state code != 21), default to inter-state IGST
-    if (s.gstin && s.gstin.trim().length >= 2 && !s.gstin.trim().startsWith("21")) {
-      setTaxType("inter_state");
-    } else {
-      setTaxType("intra_state");
-    }
   };
 
   const handleQuickCreateSupplier = (e: React.FormEvent) => {
@@ -333,15 +296,15 @@ export default function CreatePurchaseBillPage() {
       vehicle_number: vehicleNumber,
       subtotal: itemsSubtotal,
       freight_amount: freight,
-      tax_type: taxType,
-      gst_rate: gstRate,
-      cgst_rate: cgstRate,
-      sgst_rate: sgstRate,
-      igst_rate: igstRate,
-      cgst_amount: cgstAmount,
-      sgst_amount: sgstAmount,
-      igst_amount: igstAmount,
-      tax_amount: totalTax,
+      tax_type: "intra_state",
+      gst_rate: 0,
+      cgst_rate: 0,
+      sgst_rate: 0,
+      igst_rate: 0,
+      cgst_amount: 0,
+      sgst_amount: 0,
+      igst_amount: 0,
+      tax_amount: 0,
       total_amount: currentTotal,
       notes,
       items: [],
@@ -429,8 +392,6 @@ export default function CreatePurchaseBillPage() {
     setPartialPaidAmount("");
     setPaymentRef("");
     setNotes("");
-    setTaxType("intra_state");
-    setGstRate(category === "cement" ? 28 : 18);
   };
 
   const activeCementStock = cementStockMap[cementType.toUpperCase()];
@@ -508,38 +469,19 @@ export default function CreatePurchaseBillPage() {
             </div>
           </div>
 
-          {/* Tax Breakdown Details Card */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          {/* Purchase Breakdown Details Card */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
             <div>
-              <span className="text-[10px] text-slate-400 font-bold uppercase block">Taxable Subtotal</span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase block">Goods Subtotal</span>
               <span className="font-bold text-slate-800">{formatCurrency(successBill.subtotal)}</span>
             </div>
-            {successBill.tax_type === "intra_state" ? (
-              <>
-                <div>
-                  <span className="text-[10px] text-blue-600 font-bold uppercase block">
-                    CGST ({successBill.cgst_rate}%)
-                  </span>
-                  <span className="font-bold text-blue-900">{formatCurrency(successBill.cgst_amount || 0)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-indigo-600 font-bold uppercase block">
-                    SGST ({successBill.sgst_rate}%)
-                  </span>
-                  <span className="font-bold text-indigo-900">{formatCurrency(successBill.sgst_amount || 0)}</span>
-                </div>
-              </>
-            ) : (
-              <div className="col-span-2">
-                <span className="text-[10px] text-purple-600 font-bold uppercase block">
-                  IGST ({successBill.igst_rate}%)
-                </span>
-                <span className="font-bold text-purple-900">{formatCurrency(successBill.igst_amount || 0)}</span>
-              </div>
-            )}
             <div>
               <span className="text-[10px] text-slate-400 font-bold uppercase block">Freight Charges</span>
               <span className="font-bold text-slate-800">{formatCurrency(successBill.freight_amount)}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-emerald-700 font-bold uppercase block">Grand Total</span>
+              <span className="font-bold text-emerald-900">{formatCurrency(successBill.total_amount)}</span>
             </div>
           </div>
 
@@ -1195,135 +1137,12 @@ export default function CreatePurchaseBillPage() {
               </div>
             )}
 
-            {/* 2. GST Tax Breakdown (SGST & CGST) */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <Receipt className="w-4 h-4 text-blue-600" />
-                    <span>2. GST Tax Breakdown (SGST & CGST)</span>
-                  </label>
-                  <p className="text-[11px] text-slate-500">
-                    Odisha Intra-State purchases split equally into Central (CGST) & State (SGST)
-                  </p>
-                </div>
-
-                {/* Intra-State vs Inter-State toggle */}
-                <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setTaxType("intra_state")}
-                    className={`px-3 py-1 rounded text-xs font-bold transition-all ${
-                      taxType === "intra_state"
-                        ? "bg-blue-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Intra-State (CGST + SGST)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTaxType("inter_state")}
-                    className={`px-3 py-1 rounded text-xs font-bold transition-all ${
-                      taxType === "inter_state"
-                        ? "bg-blue-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Inter-State (IGST)
-                  </button>
-                </div>
-              </div>
-
-              {/* Rate Presets & Custom */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="text-xs font-semibold text-slate-700">GST Slab:</span>
-                {[
-                  { rate: 28, label: "28% (Cement)" },
-                  { rate: 18, label: "18% (Steel/Rod)" },
-                  { rate: 12, label: "12% (Hardware)" },
-                  { rate: 5, label: "5%" },
-                  { rate: 0, label: "0% (Exempt)" },
-                ].map((slab) => (
-                  <button
-                    type="button"
-                    key={slab.rate}
-                    onClick={() => setGstRate(slab.rate)}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
-                      gstRate === slab.rate
-                        ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
-                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    {slab.label}
-                  </button>
-                ))}
-
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <span className="text-xs text-slate-500 font-medium">Custom GST %:</span>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      max="100"
-                      value={gstRate}
-                      onChange={(e) => setGstRate(parseFloat(e.target.value) || 0)}
-                      className="w-20 pl-2 pr-6 py-1 text-xs rounded-lg border border-slate-300 bg-white font-bold text-center"
-                    />
-                    <Percent className="w-3 h-3 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Live Tax Computation Display Card */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-slate-200/80 text-xs">
-                <div className="p-2.5 rounded-lg bg-white border border-slate-200">
-                  <span className="text-[10px] text-slate-400 font-bold uppercase block">Taxable Subtotal</span>
-                  <span className="text-sm font-bold text-slate-800">{formatCurrency(itemsSubtotal)}</span>
-                </div>
-
-                {taxType === "intra_state" ? (
-                  <>
-                    <div className="p-2.5 rounded-lg bg-blue-50/70 border border-blue-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-blue-700 font-bold uppercase">CGST ({cgstRate}%)</span>
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-blue-100 text-blue-800 font-semibold">Central Tax</span>
-                      </div>
-                      <span className="text-sm font-black text-blue-900">{formatCurrency(cgstAmount)}</span>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-indigo-50/70 border border-indigo-200">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-indigo-700 font-bold uppercase">SGST ({sgstRate}%)</span>
-                        <span className="text-[9px] px-1 py-0.2 rounded bg-indigo-100 text-indigo-800 font-semibold">State Tax</span>
-                      </div>
-                      <span className="text-sm font-black text-indigo-900">{formatCurrency(sgstAmount)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="col-span-2 p-2.5 rounded-lg bg-purple-50/70 border border-purple-200">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-purple-700 font-bold uppercase">IGST ({igstRate}%)</span>
-                      <span className="text-[9px] px-1 py-0.2 rounded bg-purple-100 text-purple-800 font-semibold">Inter-State Integrated Tax</span>
-                    </div>
-                    <span className="text-sm font-black text-purple-900">{formatCurrency(igstAmount)}</span>
-                  </div>
-                )}
-
-                <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
-                  <span className="text-[10px] text-emerald-700 font-bold uppercase block">Total GST Tax</span>
-                  <span className="text-sm font-black text-emerald-900">{formatCurrency(totalTax)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* 3. Payment Settlement Option at Purchase Entry */}
+            {/* 2. Payment Settlement Option at Purchase Entry */}
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                   <CreditCard className="w-4 h-4 text-blue-600" />
-                  <span>3. Payment Settlement Status</span>
+                  <span>2. Payment Settlement Status</span>
                 </label>
 
                 <div className="grid grid-cols-3 gap-2 w-full sm:w-auto">
@@ -1430,24 +1249,14 @@ export default function CreatePurchaseBillPage() {
             <div className="p-4 rounded-xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <span className="text-[11px] text-slate-400 font-semibold uppercase tracking-wider">
-                  Total Purchase Bill Value (Incl. GST)
+                  Total Purchase Bill Value
                 </span>
                 <div className="text-2xl font-black text-emerald-400">
                   {formatCurrency(currentTotal)}
                 </div>
                 <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">
-                  <span>Taxable: <strong className="text-white">{formatCurrency(itemsSubtotal)}</strong></span>
+                  <span>Items Subtotal: <strong className="text-white">{formatCurrency(itemsSubtotal)}</strong></span>
                   {freight > 0 && <span>• Freight: <strong className="text-white">{formatCurrency(freight)}</strong></span>}
-                  {taxType === "intra_state" ? (
-                    <span>
-                      • CGST ({cgstRate}%): <strong className="text-blue-300">{formatCurrency(cgstAmount)}</strong>
-                      {" "}• SGST ({sgstRate}%): <strong className="text-indigo-300">{formatCurrency(sgstAmount)}</strong>
-                    </span>
-                  ) : (
-                    <span>
-                      • IGST ({igstRate}%): <strong className="text-purple-300">{formatCurrency(igstAmount)}</strong>
-                    </span>
-                  )}
                 </div>
                 {!selectedSupplierId && (
                   <span className="text-[11px] text-amber-300 font-medium block">
