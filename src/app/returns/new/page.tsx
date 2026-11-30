@@ -381,7 +381,6 @@ export default function CreateSalesReturnPage() {
 
   const handleSwitchCategory = (nextCat: BillCategory) => {
     setCategory(nextCat);
-    // Pre-fill sensible default on untouched single empty row matching /sales/new
     setLineItems((prev) => {
       if (prev.length === 1 && !prev[0].qty && !prev[0].name) {
         if (nextCat === "cement") {
@@ -422,7 +421,13 @@ export default function CreateSalesReturnPage() {
           },
         ];
       }
-      return prev;
+      // Keep per-item categories intact if rows were loaded from a sold bill; otherwise sync manual rows to selected pill
+      if (linkedBill) return prev;
+      return prev.map((row) => ({
+        ...row,
+        item_category: nextCat,
+        unit: row.unit || DEFAULT_UNITS[nextCat] || "UNIT",
+      }));
     });
   };
 
@@ -1134,10 +1139,10 @@ export default function CreateSalesReturnPage() {
             )}
           </div>
 
-          {/* Step 2: 9 Category Pill Selector (Identical to Sales Bill) */}
+          {/* Step 2: Single 9 Category Pill Selector (Identical to Sales Bill) */}
           <div className="space-y-2">
             <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider px-0.5">
-              Select Primary Return Category
+              Select Product Category
             </label>
             <div className="flex overflow-x-auto md:flex-wrap items-center gap-2 pb-1 whitespace-nowrap">
               {BILL_CATEGORIES.map((c) => {
@@ -1179,7 +1184,7 @@ export default function CreateSalesReturnPage() {
                   </span>
                 </div>
                 <p className="text-[11px] text-blue-700/80 mt-0.5">
-                  Each row supports any ERP category, decimal quantity, unit &amp; rate · Qty × Rate = Line Credit
+                  Qty × Rate = Line Credit · Add multiple returned items just like a sales bill
                 </p>
               </div>
               <span className="text-[11px] text-blue-700 font-medium hidden sm:inline">
@@ -1203,7 +1208,6 @@ export default function CreateSalesReturnPage() {
                   <thead className="bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
                     <tr>
                       <th className="py-2.5 px-3 w-10 text-center">#</th>
-                      <th className="py-2.5 px-3 w-36">Category</th>
                       <th className="py-2.5 px-3">
                         {category === "cement"
                           ? "Cement Brand *"
@@ -1211,11 +1215,11 @@ export default function CreateSalesReturnPage() {
                           ? "Rod Size / Item *"
                           : "Product Name / Description *"}
                       </th>
-                      <th className="py-2.5 px-3 w-32">Brand</th>
-                      <th className="py-2.5 px-3 w-24 text-center">Return Qty *</th>
+                      <th className="py-2.5 px-3 w-36">Brand</th>
+                      <th className="py-2.5 px-3 w-28 text-center">Return Qty *</th>
                       <th className="py-2.5 px-3 w-24">Unit</th>
-                      <th className="py-2.5 px-3 w-28 text-right">Unit Rate (₹) *</th>
-                      <th className="py-2.5 px-3 w-32 text-right">Item Credit (₹)</th>
+                      <th className="py-2.5 px-3 w-32 text-right">Unit Rate (₹) *</th>
+                      <th className="py-2.5 px-3 w-36 text-right">Item Credit (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1223,20 +1227,6 @@ export default function CreateSalesReturnPage() {
                       <tr key={row.id} className="hover:bg-blue-50/20">
                         <td className="py-2 px-3 text-center font-bold text-slate-500">
                           {idx + 1}
-                        </td>
-                        <td className="py-2 px-2">
-                          <select
-                            value={row.item_category}
-                            onChange={(e) => handleLineChange(idx, "item_category", e.target.value)}
-                            aria-label={`Category for item ${idx + 1}`}
-                            className="w-full px-2 py-1.5 text-[11px] rounded-lg border border-slate-200 bg-white font-semibold text-slate-800"
-                          >
-                            {BILL_CATEGORIES.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.shortLabel}
-                              </option>
-                            ))}
-                          </select>
                         </td>
                         <td className="py-2 px-2">
                           {row.item_category === "cement" ? (
@@ -1373,17 +1363,6 @@ export default function CreateSalesReturnPage() {
                         </button>
                       )}
                     </div>
-                    <select
-                      value={row.item_category}
-                      onChange={(e) => handleLineChange(idx, "item_category", e.target.value)}
-                      className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold"
-                    >
-                      {BILL_CATEGORIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
                     <input
                       type="text"
                       required
