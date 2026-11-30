@@ -296,7 +296,7 @@ export default function SalesSummaryPage() {
     }
 
     const slug = resolvedRange.preset;
-    XLSX.writeFile(wb, `Sales_Summary_${kind}_${slug}_${toYMD(new Date())}.xlsx`);
+    XLSX.writeFile(wb, `Customer_Record_${kind}_${slug}_${toYMD(new Date())}.xlsx`);
   };
 
   const handleDownloadPdf = async () => {
@@ -305,7 +305,7 @@ export default function SalesSummaryPage() {
     try {
       await exportElementToPdf({
         elementId: "sales-summary-report-pdf",
-        filename: `Sales_Summary_All_Details_${resolvedRange.preset}_${toYMD(new Date())}.pdf`,
+        filename: `Customer_Record_All_Details_${resolvedRange.preset}_${toYMD(new Date())}.pdf`,
         widthPx: 1180,
         orientation: "landscape",
       });
@@ -339,7 +339,7 @@ export default function SalesSummaryPage() {
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            Sales Summary
+            Customer Record
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
             Customer-wise sales, category breakdown &amp; loyalty performance
@@ -1044,7 +1044,7 @@ export default function SalesSummaryPage() {
           <div className="bg-slate-900 text-white px-5 py-2.5 rounded-xl flex items-center justify-between">
             <div>
               <div className="text-sm font-black uppercase">
-                Sales Summary Report — All 9 Categories &amp; Customer Performance
+                Customer Record Report — All 9 Categories &amp; Customer Performance
               </div>
               <div className="text-[11px] text-slate-300">
                 Reward Qualification Basis:{" "}

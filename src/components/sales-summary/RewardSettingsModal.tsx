@@ -223,7 +223,7 @@ export default function RewardSettingsModal({
                 ))}
               </select>
               <p className="text-[11px] text-slate-500 mt-1">
-                Used by the Current Financial Year filter on Sales Summary.
+                Used by the Current Financial Year filter on Customer Record.
               </p>
             </div>
           </div>

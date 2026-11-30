@@ -519,7 +519,7 @@ export default function CustomersPage() {
             className="flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-3.5 py-2 rounded-lg text-sm font-semibold shadow-2xs transition-colors"
           >
             <Award className="w-4 h-4 text-amber-700" />
-            <span>Sales Summary</span>
+            <span>Customer Record</span>
           </Link>
 
           <button

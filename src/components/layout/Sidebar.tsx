@@ -137,7 +137,7 @@ export default function Sidebar() {
         { href: "/sales/new", label: "Create Bill", icon: PlusCircle, highlight: true },
         { href: "/sales", label: "Sales & Invoices", icon: Receipt },
         { href: "/customers", label: "Customers & Ledger", icon: Users },
-        { href: "/sales-summary", label: "Sales Summary", icon: Award },
+        { href: "/sales-summary", label: "Customer Record", icon: Award },
         { href: "/payments", label: "Payments Received", icon: CreditCard },
         { 
           href: "/returns", 
