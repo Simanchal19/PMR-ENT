@@ -175,12 +175,22 @@ export interface SalesReturn {
   return_number: string;
   original_bill_id?: string;
   original_bill_number?: string;
+  return_category?: BillCategory;
   customer_id: string;
   customer_name: string;
   return_date: string | null;
   item_type: string;
+  subtotal?: number;
+  labour_amount?: number;
+  labour_details?: Bill['labour_details'];
+  transport_amount?: number;
   amount: number | null; // Missing amounts stored as null
+  items?: BillItem[];
+  cement_details?: Bill['cement_details'];
+  rod_details?: Bill['rod_details'];
+  daily_details?: Bill['daily_details'];
   reason?: string;
+  notes?: string;
   status: ReturnStatus;
   is_verified: boolean;
   is_imported: boolean;

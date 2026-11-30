@@ -451,17 +451,17 @@ export interface SalesSummaryResult {
 }
 
 /**
- * Split a bill's `total_amount` cleanly into summary categories using its goods line items.
- * Ensures the sum of the 4 category totals equals `bill.total_amount` with no lost charges
- * or double-counted SERVICE lines.
+ * Distribute a document's total amount cleanly across categories using its goods line items.
+ * Shared by both Sales Bills and itemized Sales Returns so non-goods adjustments stay proportional.
  */
-function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, number> {
+function splitLinesAmountByCategory(
+  items: Bill["items"] | undefined,
+  totalAmount: number,
+  fallbackCatId: SalesSummaryCategoryId
+): Record<SalesSummaryCategoryId, number> {
   const buckets = createEmptyCategoryBuckets();
 
-  const billTotal = Number(bill.total_amount) || 0;
-  const fallbackBucket = mapToSummaryCategory(bill.bill_category);
-
-  const goodsItems = (bill.items || []).filter(
+  const goodsItems = (items || []).filter(
     (it) =>
       it.unit !== "SERVICE" &&
       !(it.item_name || "").toLowerCase().includes("labour") &&
@@ -469,14 +469,14 @@ function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, n
   );
 
   if (goodsItems.length === 0) {
-    buckets[fallbackBucket] = billTotal;
+    buckets[fallbackCatId] = totalAmount;
     return buckets;
   }
 
   let goodsSum = 0;
   for (const it of goodsItems) {
     const catId = mapToSummaryCategory(
-      it.item_category || bill.bill_category,
+      it.item_category || fallbackCatId,
       it.item_name
     );
     const lineAmt = Number(it.total_amount) || 0;
@@ -484,8 +484,8 @@ function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, n
     goodsSum += lineAmt;
   }
 
-  // Distribute bill-level charges (labour, transport, rounding/discount/tax) without distortion
-  const adjustment = billTotal - goodsSum;
+  // Distribute document-level charges (labour, transport, rounding/discount/tax) without distortion
+  const adjustment = totalAmount - goodsSum;
   if (Math.abs(adjustment) > 0.0001) {
     const activeCats = (Object.keys(buckets) as SalesSummaryCategoryId[]).filter(
       (k) => Math.abs(buckets[k]) > 0.0001
@@ -497,11 +497,34 @@ function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, n
         buckets[k] += adjustment * (buckets[k] / goodsSum);
       }
     } else {
-      buckets[fallbackBucket] += adjustment;
+      buckets[fallbackCatId] += adjustment;
     }
   }
 
   return buckets;
+}
+
+function splitBillAmountByCategory(bill: Bill): Record<SalesSummaryCategoryId, number> {
+  return splitLinesAmountByCategory(
+    bill.items,
+    Number(bill.total_amount) || 0,
+    mapToSummaryCategory(bill.bill_category)
+  );
+}
+
+function splitReturnAmountByCategory(
+  ret: SalesReturn,
+  origBill?: Bill
+): Record<SalesSummaryCategoryId, number> {
+  const fallbackCat = mapToSummaryCategory(
+    ret.return_category || origBill?.bill_category || ret.item_type,
+    ret.item_type || ret.reason
+  );
+  return splitLinesAmountByCategory(
+    ret.items,
+    Number(ret.amount) || 0,
+    fallbackCat
+  );
 }
 
 function evaluateCustomerReward(
@@ -722,13 +745,11 @@ export function calculateSalesSummary(
       const origBill = r.original_bill_id
         ? billById.get(r.original_bill_id)
         : undefined;
-      const catId = mapToSummaryCategory(
-        origBill?.bill_category || r.item_type,
-        r.item_type || r.reason
-      );
-
-      catRet[catId] += rAmt;
-      acc.cat_ret[catId] += rAmt;
+      const retSplit = splitReturnAmountByCategory(r, origBill);
+      for (const k of Object.keys(retSplit) as SalesSummaryCategoryId[]) {
+        catRet[k] += retSplit[k];
+        acc.cat_ret[k] += retSplit[k];
+      }
     }
   }
 
@@ -963,11 +984,10 @@ export function getCustomerSalesProfile(
     const rAmt = Number(r.amount) || 0;
     lifetimeReturns += rAmt;
     const orig = r.original_bill_id ? billById.get(r.original_bill_id) : undefined;
-    const catId = mapToSummaryCategory(
-      orig?.bill_category || r.item_type,
-      r.item_type || r.reason
-    );
-    catNet[catId] -= rAmt;
+    const retSplit = splitReturnAmountByCategory(r, orig);
+    for (const k of Object.keys(retSplit) as SalesSummaryCategoryId[]) {
+      catNet[k] -= retSplit[k];
+    }
   }
 
   const totalPaid = customerPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);

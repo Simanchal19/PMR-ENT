@@ -299,6 +299,130 @@ export function saveReturns(returns: SalesReturn[]) {
   }
 }
 
+export function getSalesReturnById(returnId: string): SalesReturn | undefined {
+  return getReturns().find(r => r.id === returnId);
+}
+
+/** Generate collision-safe category/voucher number for sales returns (e.g. SR-MX001 / RET-2026-001) */
+export function generateSalesReturnNumber(
+  category: BillCategory,
+  existingReturns?: SalesReturn[]
+): string {
+  const list = existingReturns || getReturns();
+  const conf = getCategoryConfig(category);
+  const prefix = `SR-${conf.prefix}`;
+  const used = new Set(list.map(r => r.return_number.toUpperCase()));
+  let seq = 1;
+  while (used.has(`${prefix}${String(seq).padStart(3, "0")}`)) {
+    seq += 1;
+  }
+  return `${prefix}${String(seq).padStart(3, "0")}`;
+}
+
+export function createSalesReturn(
+  input: Omit<SalesReturn, "id" | "created_at">,
+  actor?: string
+): SalesReturn {
+  const returns = getReturns();
+  const customers = getCustomers();
+
+  const ret: SalesReturn = {
+    ...input,
+    id: `ret-${Date.now()}`,
+    created_at: new Date().toISOString(),
+  };
+
+  returns.unshift(ret);
+  saveReturns(returns);
+
+  const amt = Number(ret.amount) || 0;
+  if (isApprovedReturn(ret) && amt !== 0) {
+    const custIdx = customers.findIndex(c => c.id === ret.customer_id);
+    if (custIdx >= 0) {
+      customers[custIdx].current_balance = Number(
+        (customers[custIdx].current_balance - amt).toFixed(2)
+      );
+      saveCustomers(customers);
+    }
+  }
+
+  addAuditLog({
+    action: "CREATE_SALES_RETURN",
+    entity: `Sales Return #${ret.return_number} (${ret.customer_name})`,
+    actor: actor || "Store Manager",
+    notes: `${ret.items?.length || 0} returned item(s) • Credit: ₹${amt.toFixed(2)}${ret.original_bill_number ? ` • Against Bill #${ret.original_bill_number}` : ""}`,
+  });
+
+  return ret;
+}
+
+export function updateSalesReturn(
+  returnId: string,
+  updatedFields: Omit<SalesReturn, "id" | "created_at" | "return_number">,
+  actor?: string
+): { success: boolean; salesReturn?: SalesReturn; error?: string } {
+  const returns = getReturns();
+  const idx = returns.findIndex(r => r.id === returnId);
+  if (idx === -1) {
+    return { success: false, error: "Sales return voucher not found." };
+  }
+
+  const existing = returns[idx];
+  const wasApproved = isApprovedReturn(existing);
+  const oldAmt = wasApproved ? Number(existing.amount) || 0 : 0;
+
+  const updated: SalesReturn = {
+    ...existing,
+    ...updatedFields,
+    id: existing.id,
+    return_number: existing.return_number,
+    created_at: existing.created_at,
+  };
+
+  const nowApproved = isApprovedReturn(updated);
+  const newAmt = nowApproved ? Number(updated.amount) || 0 : 0;
+
+  returns[idx] = updated;
+  saveReturns(returns);
+
+  const customers = getCustomers();
+  if (existing.customer_id === updated.customer_id) {
+    const delta = newAmt - oldAmt;
+    if (Math.abs(delta) > MONEY_EPSILON) {
+      const custIdx = customers.findIndex(c => c.id === updated.customer_id);
+      if (custIdx >= 0) {
+        customers[custIdx].current_balance = Number(
+          (customers[custIdx].current_balance - delta).toFixed(2)
+        );
+        saveCustomers(customers);
+      }
+    }
+  } else {
+    const oldCustIdx = customers.findIndex(c => c.id === existing.customer_id);
+    if (oldCustIdx >= 0 && oldAmt !== 0) {
+      customers[oldCustIdx].current_balance = Number(
+        (customers[oldCustIdx].current_balance + oldAmt).toFixed(2)
+      );
+    }
+    const newCustIdx = customers.findIndex(c => c.id === updated.customer_id);
+    if (newCustIdx >= 0 && newAmt !== 0) {
+      customers[newCustIdx].current_balance = Number(
+        (customers[newCustIdx].current_balance - newAmt).toFixed(2)
+      );
+    }
+    saveCustomers(customers);
+  }
+
+  addAuditLog({
+    action: "UPDATE_SALES_RETURN",
+    entity: `Sales Return #${updated.return_number}`,
+    actor: actor || "Store Manager",
+    notes: `Updated credit amount from ₹${oldAmt.toFixed(2)} to ₹${newAmt.toFixed(2)} (${updated.items?.length || 0} items).`,
+  });
+
+  return { success: true, salesReturn: updated };
+}
+
 export function getCashTransactions(): CashTransaction[] {
   if (!isClient()) return seedData.cash_given as unknown as CashTransaction[];
   const raw = localStorage.getItem(STORAGE_KEYS.CASH_GIVEN);
@@ -3105,13 +3229,26 @@ export function calculateInventoryStock(): {
       return acc;
     }, 0);
 
-    // Estimate returned bags from sales returns if reason/item mentions the brand
-    const salesReturnQty = sReturns
-      .filter(r => r.item_type === "CEMENT" && (r.reason || "").toUpperCase().includes(bName))
-      .reduce((s, r) => {
+    // Prefer exact itemized returned quantities when structured items exist, fallback to legacy heuristic
+    const salesReturnQty = sReturns.reduce((s, r) => {
+      if (r.items && r.items.length > 0) {
+        const itemQty = r.items
+          .filter(
+            it =>
+              it.item_category === "cement" &&
+              (it.item_name.toUpperCase().startsWith(bName) ||
+                it.item_name.toUpperCase().includes(bName) ||
+                (it.brand || "").toUpperCase().includes(bName))
+          )
+          .reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+        return s + itemQty;
+      }
+      if (r.item_type === "CEMENT" && (r.reason || "").toUpperCase().includes(bName)) {
         const rate = brand.defaultRate || 340;
         return s + (r.amount ? Math.round(r.amount / rate) : 0);
-      }, 0);
+      }
+      return s;
+    }, 0);
 
     const available = opening + purchasedQty - purchaseReturnQty - soldQty + salesReturnQty;
     const avgPurchaseRate =
@@ -3170,12 +3307,23 @@ export function calculateInventoryStock(): {
       return acc;
     }, 0);
 
-    const salesReturnQty = sReturns
-      .filter(r => r.item_type === "ROD" && (r.reason || "").toLowerCase().includes(rName))
-      .reduce((s, r) => {
+    const salesReturnQty = sReturns.reduce((s, r) => {
+      if (r.items && r.items.length > 0) {
+        const itemQty = r.items
+          .filter(
+            it =>
+              it.item_category === "rod" &&
+              it.item_name.toLowerCase().includes(rName)
+          )
+          .reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+        return s + itemQty;
+      }
+      if (r.item_type === "ROD" && (r.reason || "").toLowerCase().includes(rName)) {
         const rate = rod.defaultRate || 68;
         return s + (r.amount ? Number((r.amount / rate).toFixed(2)) : 0);
-      }, 0);
+      }
+      return s;
+    }, 0);
 
     const available = opening + purchasedQty - purchaseReturnQty - soldQty + salesReturnQty;
     const avgPurchaseRate =
@@ -3255,12 +3403,19 @@ export function calculateInventoryStock(): {
       }
     }
 
-    const salesReturnQty = sReturns
-      .filter(r => r.item_type === "ELECTRIC" && matchesHardwareName(r.reason || "", hw.name))
-      .reduce((s, r) => {
+    const salesReturnQty = sReturns.reduce((s, r) => {
+      if (r.items && r.items.length > 0) {
+        const itemQty = r.items
+          .filter(it => matchesHardwareName(it.item_name, hw.name))
+          .reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+        return s + itemQty;
+      }
+      if (r.item_type === "ELECTRIC" && matchesHardwareName(r.reason || "", hw.name)) {
         const rate = hw.defaultRate || 100;
         return s + (r.amount ? Math.round(r.amount / rate) : 0);
-      }, 0);
+      }
+      return s;
+    }, 0);
 
     const available = opening + purchasedQty - purchaseReturnQty - soldQty + salesReturnQty;
     const avgPurchaseRate =
