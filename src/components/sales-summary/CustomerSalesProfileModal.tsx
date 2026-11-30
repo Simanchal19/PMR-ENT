@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import {
   getCustomerSalesProfile,
-  REWARD_TYPE_LABELS,
   SUMMARY_CATEGORY_DEFINITIONS,
 } from "@/lib/salesSummary";
 import { exportElementToPdf } from "@/lib/pdfExport";
@@ -255,79 +254,8 @@ export default function CustomerSalesProfileModal({
               </div>
             </div>
 
-            {/* 2. Loyalty / Reward Progress + Category Breakdown */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              {/* Loyalty Card */}
-              <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Award className="w-4 h-4 text-amber-600" />
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                      Loyalty &amp; Reward Status
-                    </h4>
-                  </div>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                    Basis: {profile.calculation_method === "net_paid" ? "Net Paid Sales" : "Net Billed Sales"}
-                  </span>
-                </div>
-
-                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-slate-900">
-                      {profile.current_tier
-                        ? `Current Tier: ${profile.current_tier.tier_name}`
-                        : "Not Yet Eligible"}
-                    </span>
-                    {profile.current_tier && (
-                      <span className="px-2 py-0.5 rounded bg-amber-200/70 text-amber-950 font-bold text-[10px]">
-                        {REWARD_TYPE_LABELS[profile.current_tier.reward_type]}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    {profile.current_tier
-                      ? profile.current_tier.reward_description || "Qualified for active loyalty benefits."
-                      : profile.next_tier
-                      ? `Spend ${formatCurrency(profile.amount_to_next_tier)} more to unlock ${profile.next_tier.tier_name}.`
-                      : "No active reward tiers configured."}
-                  </p>
-                </div>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-500">
-                      Qualified Volume:{" "}
-                      <strong className="text-slate-900 font-mono">
-                        {formatCurrency(profile.reward_basis_amount)}
-                      </strong>
-                    </span>
-                    {profile.next_tier ? (
-                      <span className="text-blue-700 font-semibold">
-                        Next: {profile.next_tier.tier_name} ({formatCurrency(profile.next_tier.min_threshold)})
-                      </span>
-                    ) : profile.current_tier ? (
-                      <span className="text-emerald-700 font-bold">Highest Tier Reached</span>
-                    ) : null}
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-blue-600 to-amber-500 transition-all"
-                      style={{ width: `${profile.progress_percent}%` }}
-                    />
-                  </div>
-                  {profile.next_tier && (
-                    <div className="text-[11px] text-slate-600 flex items-center justify-between">
-                      <span>Amount Remaining to Next Tier:</span>
-                      <strong className="font-mono text-rose-600">
-                        {formatCurrency(profile.amount_to_next_tier)}
-                      </strong>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Category Breakdown */}
-              <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-2xs">
+            {/* 2. All 9 Categories Breakdown (Full Width) */}
+            <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <TrendingUp className="w-4 h-4 text-blue-600" />
@@ -374,7 +302,6 @@ export default function CustomerSalesProfileModal({
                   })}
                 </div>
               </div>
-            </div>
 
             {/* 3. Detailed Purchase History */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
@@ -636,29 +563,6 @@ export default function CustomerSalesProfileModal({
                   {profile.outstanding_balance > 0 ? "Receivable Due" : "Settled"}
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Loyalty & Reward Summary */}
-          <div className="border border-amber-200 bg-amber-50/50 rounded-xl p-3.5 flex items-center justify-between gap-4 text-xs">
-            <div>
-              <span className="font-bold uppercase text-amber-900">
-                Loyalty Status:{" "}
-                {profile.current_tier ? profile.current_tier.tier_name : "Not Yet Eligible"}
-              </span>
-              {profile.current_tier && (
-                <span className="ml-2 text-slate-700">
-                  ({REWARD_TYPE_LABELS[profile.current_tier.reward_type]} —{" "}
-                  {profile.current_tier.reward_description})
-                </span>
-              )}
-            </div>
-            <div className="text-right whitespace-nowrap text-slate-700">
-              Basis: <strong>{profile.calculation_method === "net_paid" ? "Net Paid" : "Net Billed"}</strong>{" "}
-              ({formatCurrency(profile.reward_basis_amount)})
-              {profile.next_tier
-                ? ` • ${formatCurrency(profile.amount_to_next_tier)} to ${profile.next_tier.tier_name}`
-                : ""}
             </div>
           </div>
 
