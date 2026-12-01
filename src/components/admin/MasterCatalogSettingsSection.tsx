@@ -13,13 +13,19 @@ import {
   AlertCircle, 
   CheckCircle2, 
   ShieldCheck,
-  Settings2
+  Settings2,
+  Building2,
+  QrCode,
+  Power,
+  X
 } from "lucide-react";
 import { 
   CementBrand, 
   RodSize, 
   PaymentModeOption, 
   ExpenseCategoryOption,
+  BusinessBankAccount,
+  UpiProviderOption,
   UserRole
 } from "@/lib/types";
 import {
@@ -35,6 +41,13 @@ import {
   addPaymentMode,
   updatePaymentMode,
   deletePaymentMode,
+  getBusinessBankAccounts,
+  addBusinessBankAccount,
+  updateBusinessBankAccount,
+  getUpiProviders,
+  addUpiProvider,
+  updateUpiProvider,
+  deleteUpiProvider,
   getExpenseCategories,
   addExpenseCategory,
   updateExpenseCategory,
@@ -47,10 +60,12 @@ interface Props {
 }
 
 export default function MasterCatalogSettingsSection({ role }: Props) {
-  const [activeTab, setActiveTab] = useState<"cement" | "rod" | "payment" | "expense">("cement");
+  const [activeTab, setActiveTab] = useState<"cement" | "rod" | "payment" | "banks" | "expense">("cement");
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [paymentModes, setPaymentModes] = useState<PaymentModeOption[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
+  const [upiProviders, setUpiProviders] = useState<UpiProviderOption[]>([]);
   const [expenseCats, setExpenseCats] = useState<ExpenseCategoryOption[]>([]);
 
   // Feedback states
@@ -79,6 +94,22 @@ export default function MasterCatalogSettingsSection({ role }: Props) {
   const [newPayCode, setNewPayCode] = useState("");
   const [newPayLabel, setNewPayLabel] = useState("");
 
+  // Business Bank Accounts form
+  const [newBankName, setNewBankName] = useState("");
+  const [newAcctDisplayName, setNewAcctDisplayName] = useState("");
+  const [newAcctMasked, setNewAcctMasked] = useState("");
+  const [newAcctType, setNewAcctType] = useState<BusinessBankAccount["account_type"]>("current");
+  const [newAcctIfsc, setNewAcctIfsc] = useState("");
+  const [editingBankId, setEditingBankId] = useState<string | null>(null);
+  const [editBankName, setEditBankName] = useState("");
+  const [editAcctDisplayName, setEditAcctDisplayName] = useState("");
+  const [editAcctMasked, setEditAcctMasked] = useState("");
+  const [editAcctType, setEditAcctType] = useState<BusinessBankAccount["account_type"]>("current");
+  const [editAcctIfsc, setEditAcctIfsc] = useState("");
+
+  // UPI Provider form
+  const [newUpiProviderName, setNewUpiProviderName] = useState("");
+
   // Expense form
   const [newExpName, setNewExpName] = useState("");
 
@@ -86,6 +117,8 @@ export default function MasterCatalogSettingsSection({ role }: Props) {
     setCementBrands(getCementBrands());
     setRodSizes(getRodSizes());
     setPaymentModes(getPaymentModes());
+    setBankAccounts(getBusinessBankAccounts());
+    setUpiProviders(getUpiProviders());
     setExpenseCats(getExpenseCategories());
   };
 
@@ -244,6 +277,83 @@ export default function MasterCatalogSettingsSection({ role }: Props) {
     }
   };
 
+  // Business Bank Accounts & UPI Providers handlers
+  const handleAddBankAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const res = addBusinessBankAccount(
+      {
+        bank_name: newBankName,
+        account_display_name: newAcctDisplayName,
+        account_number_masked: newAcctMasked,
+        account_type: newAcctType,
+        ifsc_code: newAcctIfsc,
+      },
+      getActor()
+    );
+    if (!res.success) {
+      setErrorMsg(res.error || "Failed to add bank account.");
+      return;
+    }
+    setSuccessMsg(`Bank account "${res.account?.account_display_name}" added.`);
+    setNewBankName("");
+    setNewAcctDisplayName("");
+    setNewAcctMasked("");
+    setNewAcctType("current");
+    setNewAcctIfsc("");
+    refreshAll();
+  };
+
+  const handleSaveBankEdit = (id: string) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const res = updateBusinessBankAccount(
+      id,
+      {
+        bank_name: editBankName,
+        account_display_name: editAcctDisplayName,
+        account_number_masked: editAcctMasked,
+        account_type: editAcctType,
+        ifsc_code: editAcctIfsc,
+      },
+      getActor()
+    );
+    if (!res.success) {
+      setErrorMsg(res.error || "Failed to update bank account.");
+      return;
+    }
+    setSuccessMsg(`Updated bank account "${res.account?.account_display_name}".`);
+    setEditingBankId(null);
+    refreshAll();
+  };
+
+  const handleToggleBankActive = (acc: BusinessBankAccount) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const res = updateBusinessBankAccount(acc.id, { is_active: !acc.is_active }, getActor());
+    if (!res.success) {
+      setErrorMsg(res.error || "Failed to update status.");
+      return;
+    }
+    setSuccessMsg(`Bank account "${acc.account_display_name}" ${!acc.is_active ? "activated" : "deactivated"}.`);
+    refreshAll();
+  };
+
+  const handleAddUpiProvider = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const res = addUpiProvider(newUpiProviderName, getActor());
+    if (!res.success) {
+      setErrorMsg(res.error || "Failed to add UPI provider.");
+      return;
+    }
+    setSuccessMsg(`UPI provider "${res.provider?.name}" added.`);
+    setNewUpiProviderName("");
+    refreshAll();
+  };
+
   // Expense handlers
   const handleAddExpense = (e: React.FormEvent) => {
     e.preventDefault();
@@ -341,6 +451,20 @@ export default function MasterCatalogSettingsSection({ role }: Props) {
         >
           <CreditCard className="w-4 h-4 text-blue-600" />
           <span>Payment Channels ({paymentModes.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setActiveTab("banks"); setErrorMsg(null); setSuccessMsg(null); }}
+          data-testid="settings-tab-banks"
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-xl font-bold text-xs transition-colors ${
+            activeTab === "banks"
+              ? "bg-white text-emerald-900 shadow-2xs border border-slate-200"
+              : "text-slate-600 hover:text-slate-900 hover:bg-white/50"
+          }`}
+        >
+          <Building2 className="w-4 h-4 text-emerald-600" />
+          <span>Bank Accounts &amp; UPI ({bankAccounts.length})</span>
         </button>
 
         <button
@@ -828,6 +952,286 @@ export default function MasterCatalogSettingsSection({ role }: Props) {
                   </div>
                 </div>
               ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* TAB 4B: BUSINESS BANK ACCOUNTS & UPI PROVIDERS                      */}
+        {/* =================================================================== */}
+        {activeTab === "banks" && (
+          <div className="space-y-6">
+            {/* Business Bank Accounts Management */}
+            <div className="space-y-4">
+              <form onSubmit={handleAddBankAccount} className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-3">
+                <div className="font-bold text-xs text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-emerald-700" />
+                  <span>Add Business Bank Account (Owner / Admin Only)</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Bank Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. ICICI Bank"
+                      value={newBankName}
+                      onChange={(e) => setNewBankName(e.target.value)}
+                      data-testid="new-bank-name"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Account Display Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. ICICI Main Current"
+                      value={newAcctDisplayName}
+                      onChange={(e) => setNewAcctDisplayName(e.target.value)}
+                      data-testid="new-acct-display"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Account Number (Masked) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. XXXX-5541"
+                      value={newAcctMasked}
+                      onChange={(e) => setNewAcctMasked(e.target.value)}
+                      data-testid="new-acct-masked"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Account Type</label>
+                    <select
+                      value={newAcctType}
+                      onChange={(e) => setNewAcctType(e.target.value as BusinessBankAccount["account_type"])}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                    >
+                      <option value="current">Current A/c</option>
+                      <option value="savings">Savings A/c</option>
+                      <option value="overdraft">Overdraft (OD)</option>
+                      <option value="cc">Cash Credit (CC)</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">IFSC (optional)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. ICIC0001234"
+                      value={newAcctIfsc}
+                      onChange={(e) => setNewAcctIfsc(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono uppercase"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    data-testid="add-bank-account-btn"
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Bank Account</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+                <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-4 py-2.5 bg-slate-100/80 text-slate-600 font-bold uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <div className="col-span-4">Account Display Name</div>
+                  <div className="col-span-3">Bank Name</div>
+                  <div className="col-span-2">Masked A/c &amp; Type</div>
+                  <div className="col-span-3 text-right">Status / Actions</div>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {bankAccounts.map((acc) => {
+                    const isEditing = editingBankId === acc.id;
+                    if (isEditing) {
+                      return (
+                        <div key={acc.id} className="p-3.5 bg-blue-50/50 space-y-2 text-xs">
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <input
+                              type="text"
+                              value={editBankName}
+                              onChange={(e) => setEditBankName(e.target.value)}
+                              className="px-2.5 py-1.5 rounded border border-slate-300 bg-white font-semibold"
+                              placeholder="Bank Name"
+                            />
+                            <input
+                              type="text"
+                              value={editAcctDisplayName}
+                              onChange={(e) => setEditAcctDisplayName(e.target.value)}
+                              className="px-2.5 py-1.5 rounded border border-slate-300 bg-white font-bold"
+                              placeholder="Display Name"
+                            />
+                            <input
+                              type="text"
+                              value={editAcctMasked}
+                              onChange={(e) => setEditAcctMasked(e.target.value)}
+                              className="px-2.5 py-1.5 rounded border border-slate-300 bg-white font-mono"
+                              placeholder="XXXX-1234"
+                            />
+                            <select
+                              value={editAcctType}
+                              onChange={(e) => setEditAcctType(e.target.value as BusinessBankAccount["account_type"])}
+                              className="px-2.5 py-1.5 rounded border border-slate-300 bg-white"
+                            >
+                              <option value="current">Current</option>
+                              <option value="savings">Savings</option>
+                              <option value="overdraft">Overdraft</option>
+                              <option value="cc">CC</option>
+                              <option value="other">Other</option>
+                            </select>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingBankId(null)}
+                              className="px-3 py-1 rounded border border-slate-300 bg-white text-slate-600 font-semibold"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveBankEdit(acc.id)}
+                              className="px-3 py-1 rounded bg-emerald-600 text-white font-bold flex items-center gap-1"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Save</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={acc.id} className="p-3.5 sm:px-4 flex flex-col sm:grid sm:grid-cols-12 gap-2 sm:items-center text-xs hover:bg-slate-50/70">
+                        <div className="sm:col-span-4 font-bold text-slate-900 flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${acc.is_active ? "bg-emerald-500" : "bg-slate-300"}`} />
+                          <span>{acc.account_display_name}</span>
+                        </div>
+                        <div className="sm:col-span-3 text-slate-700 font-medium">{acc.bank_name}</div>
+                        <div className="sm:col-span-2 font-mono text-slate-600">
+                          {acc.account_number_masked} <span className="text-[10px] uppercase text-slate-400">({acc.account_type})</span>
+                        </div>
+                        <div className="sm:col-span-3 flex items-center justify-end gap-1.5">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${acc.is_active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"}`}>
+                            {acc.is_active ? "Active" : "Inactive"}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingBankId(acc.id);
+                              setEditBankName(acc.bank_name);
+                              setEditAcctDisplayName(acc.account_display_name);
+                              setEditAcctMasked(acc.account_number_masked);
+                              setEditAcctType(acc.account_type);
+                              setEditAcctIfsc(acc.ifsc_code || "");
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-700 hover:bg-blue-50"
+                            title="Edit Bank Account"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleBankActive(acc)}
+                            className={`p-1.5 rounded-lg ${acc.is_active ? "text-amber-600 hover:bg-amber-50" : "text-emerald-600 hover:bg-emerald-50"}`}
+                            title={acc.is_active ? "Deactivate Bank Account" : "Activate Bank Account"}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* UPI Providers Management */}
+            <div className="space-y-4 pt-4 border-t border-slate-200">
+              <form onSubmit={handleAddUpiProvider} className="p-4 rounded-xl bg-blue-50/50 border border-blue-200 flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+                <div className="flex-1">
+                  <label className="block font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
+                    <QrCode className="w-3.5 h-3.5 text-blue-700" />
+                    <span>Add Custom UPI Provider Option</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Cred Pay, WhatsApp Pay, HDFC PayZapp"
+                    value={newUpiProviderName}
+                    onChange={(e) => setNewUpiProviderName(e.target.value)}
+                    data-testid="new-upi-provider-name"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  data-testid="add-upi-provider-btn"
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add UPI Provider</span>
+                </button>
+              </form>
+
+              <div className="flex flex-wrap gap-2">
+                {upiProviders.map((prov) => (
+                  <div
+                    key={prov.id}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                      prov.isActive
+                        ? "bg-white border-slate-200 text-slate-800 shadow-2xs"
+                        : "bg-slate-100 border-slate-200 text-slate-400"
+                    }`}
+                  >
+                    <span>{prov.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = updateUpiProvider(prov.id, { isActive: !prov.isActive }, getActor());
+                        if (!res.success) setErrorMsg(res.error || "Failed.");
+                        else refreshAll();
+                      }}
+                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                        prov.isActive ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                      }`}
+                    >
+                      {prov.isActive ? "Active" : "Inactive"}
+                    </button>
+                    {!prov.isSystem && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = deleteUpiProvider(prov.id, getActor());
+                          if (!res.success) setErrorMsg(res.error || "Failed.");
+                          else refreshAll();
+                        }}
+                        className="text-rose-500 hover:text-rose-700"
+                        title="Delete custom UPI provider"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           </div>

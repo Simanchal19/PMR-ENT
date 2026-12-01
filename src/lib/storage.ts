@@ -24,6 +24,12 @@ import {
   PurchaseReturn,
   StockItemSummary,
   PaymentMode,
+  PaymentEntry,
+  PaymentEntryStatus,
+  ChequeStatus,
+  CashDenominationValue,
+  BusinessBankAccount,
+  UpiProviderOption,
   EstimateItem,
   HouseEstimate,
   EnterpriseUserRecord
@@ -42,6 +48,8 @@ const STORAGE_KEYS = {
   ROD_SIZES: "tpm_rod_sizes_v1",
   HARDWARE_ITEMS: "tpm_hardware_items_v1",
   PAYMENT_MODES: "tpm_payment_modes_v1",
+  BANK_ACCOUNTS: "tpm_bank_accounts_v1",
+  UPI_PROVIDERS: "tpm_upi_providers_v1",
   EXPENSE_CATEGORIES: "tpm_expense_categories_v1",
   BUSINESS_PROFILE: "tpm_business_profile_v1",
   SUPPLIERS: "tpm_suppliers_v1",
@@ -487,14 +495,128 @@ export function isApprovedReturn(r: SalesReturn): boolean {
   return r.status === "approved" || r.is_verified === true;
 }
 
+export const CASH_DENOMINATION_VALUES: CashDenominationValue[] = [500, 200, 100, 50, 20, 10];
+
+export function computeCashDenominationsTotal(
+  denominations?: { denomination: number; quantity: number }[],
+  coinsAmount?: number
+): number {
+  const notesSum = (denominations || []).reduce((acc, d) => {
+    const qty = Math.max(0, Math.floor(Number(d.quantity) || 0));
+    const val = Number(d.denomination) || 0;
+    return acc + val * qty;
+  }, 0);
+  const coins = Math.max(0, Number(coinsAmount) || 0);
+  return Math.round((notesSum + coins) * 100) / 100;
+}
+
+/**
+ * Payment confirmation accounting rule:
+ * - Failed/bounced entries never count as confirmed money.
+ * - CHEQUE entries only count when cheque_status === 'cleared'.
+ * - Other modes count only when payment_status === 'confirmed'.
+ */
+export function isPaymentEntryConfirmed(
+  entry: Pick<PaymentEntry, "payment_mode" | "payment_status" | "cheque_status">
+): boolean {
+  if (entry.payment_status === "failed") return false;
+  const mode = (entry.payment_mode || "").toUpperCase().trim();
+  if (mode === "CHEQUE") {
+    return entry.cheque_status === "cleared";
+  }
+  return entry.payment_status === "confirmed";
+}
+
+export function isPaymentEntryPending(
+  entry: Pick<PaymentEntry, "payment_mode" | "payment_status" | "cheque_status">
+): boolean {
+  if (entry.payment_status === "failed") return false;
+  const mode = (entry.payment_mode || "").toUpperCase().trim();
+  if (mode === "CHEQUE") {
+    return entry.cheque_status === "received" || entry.cheque_status === "deposited" || (!entry.cheque_status && entry.payment_status === "pending");
+  }
+  return entry.payment_status === "pending";
+}
+
+/**
+ * Returns normalized payment entries for a receipt.
+ * Legacy receipts without `entries` are wrapped dynamically as one confirmed entry
+ * to guarantee full backward compatibility without mutating historical data.
+ */
+export function getNormalizedPaymentEntries(p: Payment): PaymentEntry[] {
+  if (Array.isArray(p.entries) && p.entries.length > 0) {
+    return p.entries;
+  }
+  const mode = (p.payment_mode || "CASH") as PaymentMode;
+  const isCheque = mode.toUpperCase().trim() === "CHEQUE";
+  return [
+    {
+      id: `${p.id}-legacy`,
+      receipt_id: p.id,
+      payment_mode: mode,
+      amount: p.amount || 0,
+      payment_status: "confirmed",
+      cheque_status: isCheque ? "cleared" : undefined,
+      transaction_reference: p.reference_number,
+      payment_date: p.payment_date || (p.created_at ? p.created_at.slice(0, 10) : ""),
+      notes: p.notes,
+    },
+  ];
+}
+
+export function getPaymentConfirmedAmount(p: Payment): number {
+  if (p.status !== "posted") return 0;
+  if (!Array.isArray(p.entries) || p.entries.length === 0) {
+    return p.amount || 0;
+  }
+  return Math.round(
+    p.entries.reduce((sum, e) => (isPaymentEntryConfirmed(e) ? sum + (Number(e.amount) || 0) : sum), 0) * 100
+  ) / 100;
+}
+
+export function getPaymentPendingAmount(p: Payment): number {
+  if (p.status !== "posted" || !Array.isArray(p.entries) || p.entries.length === 0) return 0;
+  return Math.round(
+    p.entries.reduce((sum, e) => (isPaymentEntryPending(e) ? sum + (Number(e.amount) || 0) : sum), 0) * 100
+  ) / 100;
+}
+
 export type CollectionBucket = "cash" | "upi" | "bank" | "other";
 
-/** Map stored payment modes to report buckets */
+export type DetailedCollectionChannel = "cash" | "upi" | "bank" | "card" | "cheque" | "other";
+
+/** Map stored payment modes to legacy 4-bucket dashboard totals */
 export function getCollectionBucket(mode: string | null | undefined): CollectionBucket {
   const m = (mode || "").toUpperCase().trim();
   if (m === "CASH") return "cash";
   if (m === "UPI" || m === "CC UPI" || m.includes("UPI")) return "upi";
-  if (m === "SBI" || m === "BANK_TRANSFER" || m === "BANK" || m === "CHEQUE" || m === "NEFT" || m === "RTGS" || m === "IMPS") return "bank";
+  if (
+    m === "SBI" ||
+    m === "BANK_TRANSFER" ||
+    m === "BANK TRANSFER" ||
+    m === "BANK" ||
+    m === "CHEQUE" ||
+    m === "NEFT" ||
+    m === "RTGS" ||
+    m === "IMPS" ||
+    m === "CREDIT_CARD" ||
+    m === "DEBIT_CARD"
+  ) {
+    return "bank";
+  }
+  return "other";
+}
+
+/** Map payment mode to granular owner collection channel */
+export function getDetailedCollectionChannel(mode: string | null | undefined): DetailedCollectionChannel {
+  const m = (mode || "").toUpperCase().trim();
+  if (m === "CASH") return "cash";
+  if (m === "UPI" || m === "CC UPI" || m.includes("UPI")) return "upi";
+  if (m === "CREDIT_CARD" || m === "DEBIT_CARD") return "card";
+  if (m === "CHEQUE") return "cheque";
+  if (m === "SBI" || m === "BANK_TRANSFER" || m === "BANK TRANSFER" || m === "BANK" || m === "NEFT" || m === "RTGS" || m === "IMPS") {
+    return "bank";
+  }
   return "other";
 }
 
@@ -578,13 +700,75 @@ export interface CollectionsBreakdown {
   upi: number;
   bank: number;
   other: number;
+  pending?: number;
   count: number;
   payments: Payment[];
+}
+
+export interface AdvancedCollectionRow {
+  id: string;
+  entry_id: string;
+  receipt_id: string;
+  receipt_number: string;
+  receipt_date: string | null;
+  entry_date: string;
+  customer_id: string;
+  customer_name: string;
+  payment_mode: PaymentMode;
+  channel: DetailedCollectionChannel;
+  provider?: string;
+  bank_name?: string;
+  receiving_account_id?: string;
+  receiving_account_label?: string;
+  transfer_type?: string;
+  upi_id?: string;
+  card_type?: string;
+  card_network?: string;
+  cheque_number?: string;
+  cheque_date?: string;
+  deposit_date?: string;
+  cheque_status?: ChequeStatus;
+  payment_status: PaymentEntryStatus;
+  reference_number?: string;
+  amount: number;
+  is_confirmed: boolean;
+  is_pending: boolean;
+  is_failed: boolean;
+  is_legacy: boolean;
+  denominations?: { denomination: number; quantity: number; subtotal: number }[];
+  coins_amount?: number;
+  attachments?: Payment["entries"] extends (infer T)[] ? T extends { attachments?: infer A } ? A : never : never;
+  notes?: string;
+}
+
+export interface AdvancedCollectionsAnalytics {
+  total_confirmed: number;
+  cash: number;
+  upi: number;
+  bank: number;
+  card: number;
+  cheque: number;
+  other: number;
+  pending_collections: number;
+  failed_collections: number;
+  receipt_count: number;
+  entry_count: number;
+  rows: AdvancedCollectionRow[];
+}
+
+export interface AdvancedCollectionFilters {
+  dateFilter?: DateRange;
+  paymentMode?: string;
+  upiProvider?: string;
+  bankAccountId?: string;
+  customerQuery?: string;
+  statusFilter?: string;
 }
 
 /**
  * Collections are independent of sales: filtered strictly by actual payment date,
  * regardless of which (possibly older) bill they settle. Each receipt is counted once.
+ * Pending, failed, and uncleared/bounced cheques NEVER count toward confirmed collections.
  */
 export function calculateCollectionsBreakdown(dateFilter?: DateRange): CollectionsBreakdown {
   const seen = new Set<string>();
@@ -598,13 +782,161 @@ export function calculateCollectionsBreakdown(dateFilter?: DateRange): Collectio
     payments.push(p);
   }
 
-  const result: CollectionsBreakdown = { total: 0, cash: 0, upi: 0, bank: 0, other: 0, count: payments.length, payments };
+  const result: CollectionsBreakdown = { total: 0, cash: 0, upi: 0, bank: 0, other: 0, pending: 0, count: payments.length, payments };
   for (const p of payments) {
-    const amt = p.amount || 0;
-    result.total += amt;
-    result[getCollectionBucket(p.payment_mode)] += amt;
+    const entries = getNormalizedPaymentEntries(p);
+    for (const e of entries) {
+      const amt = Number(e.amount) || 0;
+      if (isPaymentEntryConfirmed(e)) {
+        result.total += amt;
+        result[getCollectionBucket(e.payment_mode)] += amt;
+      } else if (isPaymentEntryPending(e)) {
+        result.pending = (result.pending || 0) + amt;
+      }
+    }
   }
   return result;
+}
+
+/**
+ * Granular Owner Analytics for collections across all modes, providers, bank accounts & cheque statuses.
+ * Zero double counting: each receipt & entry ID is de-duplicated; confirmed KPIs only count cleared/confirmed money.
+ */
+export function calculateAdvancedCollectionsAnalytics(
+  filters: AdvancedCollectionFilters = {}
+): AdvancedCollectionsAnalytics {
+  const bankAccounts = getBusinessBankAccounts();
+  const accountLabelMap = new Map<string, string>(
+    bankAccounts.map((a) => [a.id, `${a.account_display_name} (${a.account_number_masked})`])
+  );
+
+  const seenReceipts = new Set<string>();
+  const seenEntries = new Set<string>();
+  const allRows: AdvancedCollectionRow[] = [];
+
+  for (const p of getPayments()) {
+    if (p.status !== "posted") continue;
+    if (!isDateInRange(p.payment_date, filters.dateFilter)) continue;
+    const rKey = p.id || p.receipt_number;
+    if (seenReceipts.has(rKey)) continue;
+    seenReceipts.add(rKey);
+
+    const isLegacy = !Array.isArray(p.entries) || p.entries.length === 0;
+    const entries = getNormalizedPaymentEntries(p);
+    for (const e of entries) {
+      const eKey = `${rKey}:${e.id}`;
+      if (seenEntries.has(eKey)) continue;
+      seenEntries.add(eKey);
+
+      const confirmed = isPaymentEntryConfirmed(e);
+      const pending = !confirmed && isPaymentEntryPending(e);
+      const failed = !confirmed && !pending;
+      const acctLabel = e.receiving_account_id
+        ? accountLabelMap.get(e.receiving_account_id) || e.receiving_account_label || e.bank_name
+        : e.receiving_account_label;
+
+      allRows.push({
+        id: eKey,
+        entry_id: e.id,
+        receipt_id: p.id,
+        receipt_number: p.receipt_number,
+        receipt_date: p.payment_date,
+        entry_date: (e.payment_date || p.payment_date || "").slice(0, 10),
+        customer_id: p.customer_id,
+        customer_name: p.customer_name,
+        payment_mode: e.payment_mode,
+        channel: getDetailedCollectionChannel(e.payment_mode),
+        provider: e.provider,
+        bank_name: e.bank_name,
+        receiving_account_id: e.receiving_account_id,
+        receiving_account_label: acctLabel,
+        transfer_type: e.transfer_type,
+        upi_id: e.upi_id,
+        card_type: e.card_type,
+        card_network: e.card_network,
+        cheque_number: e.cheque_number,
+        cheque_date: e.cheque_date,
+        deposit_date: e.deposit_date,
+        cheque_status: e.cheque_status,
+        payment_status: e.payment_status,
+        reference_number: e.transaction_reference || e.cheque_number || p.reference_number,
+        amount: Number(e.amount) || 0,
+        is_confirmed: confirmed,
+        is_pending: pending,
+        is_failed: failed,
+        is_legacy: isLegacy,
+        denominations: e.denominations,
+        coins_amount: e.coins_amount,
+        attachments: e.attachments as any,
+        notes: e.notes || p.notes,
+      });
+    }
+  }
+
+  const modeFilter = (filters.paymentMode || "ALL").toUpperCase().trim();
+  const providerFilter = (filters.upiProvider || "ALL").trim().toLowerCase();
+  const bankFilter = (filters.bankAccountId || "ALL").trim();
+  const customerQ = (filters.customerQuery || "").trim().toLowerCase();
+  const statusFilter = (filters.statusFilter || "all").toLowerCase();
+
+  const filteredRows = allRows.filter((row) => {
+    if (modeFilter !== "ALL") {
+      if (modeFilter === "BANK_GROUP") {
+        if (row.channel !== "bank") return false;
+      } else if (modeFilter === "CARD_GROUP") {
+        if (row.channel !== "card") return false;
+      } else if ((row.payment_mode || "").toUpperCase().trim() !== modeFilter) {
+        return false;
+      }
+    }
+    if (providerFilter !== "all" && providerFilter !== "") {
+      if ((row.provider || "").trim().toLowerCase() !== providerFilter) return false;
+    }
+    if (bankFilter !== "ALL" && bankFilter !== "") {
+      if (row.receiving_account_id !== bankFilter) return false;
+    }
+    if (customerQ) {
+      const hay = `${row.customer_name} ${row.receipt_number} ${row.reference_number || ""} ${row.provider || ""} ${row.bank_name || ""} ${row.cheque_number || ""}`.toLowerCase();
+      if (!hay.includes(customerQ)) return false;
+    }
+    if (statusFilter !== "all") {
+      if (statusFilter === "confirmed" && !row.is_confirmed) return false;
+      else if (statusFilter === "pending" && !row.is_pending) return false;
+      else if (statusFilter === "failed" && !row.is_failed) return false;
+      else if (["received", "deposited", "cleared", "bounced"].includes(statusFilter)) {
+        if (row.cheque_status !== statusFilter) return false;
+      }
+    }
+    return true;
+  });
+
+  const summary: AdvancedCollectionsAnalytics = {
+    total_confirmed: 0,
+    cash: 0,
+    upi: 0,
+    bank: 0,
+    card: 0,
+    cheque: 0,
+    other: 0,
+    pending_collections: 0,
+    failed_collections: 0,
+    receipt_count: new Set(filteredRows.map((r) => r.receipt_id)).size,
+    entry_count: filteredRows.length,
+    rows: filteredRows.sort((a, b) => (b.receipt_date || "").localeCompare(a.receipt_date || "")),
+  };
+
+  for (const r of filteredRows) {
+    if (r.is_confirmed) {
+      summary.total_confirmed += r.amount;
+      summary[r.channel] += r.amount;
+    } else if (r.is_pending) {
+      summary.pending_collections += r.amount;
+    } else {
+      summary.failed_collections += r.amount;
+    }
+  }
+
+  return summary;
 }
 
 export type CustomerPaymentStatus = "unpaid" | "partially_paid" | "paid" | "advance" | "no_activity";
@@ -745,7 +1077,7 @@ export function calculateCustomerOutstanding(asOfDate?: string): OutstandingSumm
     seenPayments.add(key);
 
     const row = rowFor(p.customer_id, p.customer_name);
-    const amount = p.amount || 0;
+    const amount = getPaymentConfirmedAmount(p);
     const allocated = Math.min(
       amount,
       (p.allocations || []).reduce((acc, a) => acc + (a.allocated_amount || 0), 0)
@@ -1070,7 +1402,82 @@ export function deleteBill(
 }
 
 /**
- * Record a payment and optionally allocate to specific bills
+ * Sanitize card/payment entry metadata: never allow full card numbers, CVV, or PIN.
+ */
+function sanitizePaymentEntryInput(
+  raw: Omit<PaymentEntry, "id" | "receipt_id">,
+  idx: number,
+  receiptId: string,
+  fallbackDate: string
+): PaymentEntry {
+  const mode = (raw.payment_mode || "CASH").toUpperCase().trim() as PaymentMode;
+  const amount = Math.round((Number(raw.amount) || 0) * 100) / 100;
+  if (amount <= 0) {
+    throw new Error(`Payment entry #${idx + 1} (${mode}) must have an amount greater than ₹0.`);
+  }
+
+  let normalizedDenominations = raw.denominations;
+  let coinsAmt = raw.coins_amount;
+  if (mode === "CASH" && (Array.isArray(raw.denominations) || raw.coins_amount !== undefined)) {
+    normalizedDenominations = CASH_DENOMINATION_VALUES.map((denom) => {
+      const match = (raw.denominations || []).find((d) => Number(d.denomination) === denom);
+      const qty = Math.max(0, Math.floor(Number(match?.quantity) || 0));
+      return {
+        denomination: denom,
+        quantity: qty,
+        subtotal: denom * qty,
+      };
+    });
+    coinsAmt = Math.max(0, Math.round((Number(raw.coins_amount) || 0) * 100) / 100);
+    const denomTotal = computeCashDenominationsTotal(normalizedDenominations, coinsAmt);
+    if (Math.abs(denomTotal - amount) > MONEY_EPSILON) {
+      throw new Error(
+        `Cash denomination total (₹${denomTotal.toFixed(2)}) does not match cash entry amount (₹${amount.toFixed(2)}).`
+      );
+    }
+  }
+
+  let paymentStatus: PaymentEntryStatus = raw.payment_status || "confirmed";
+  let chequeStatus: ChequeStatus | undefined = raw.cheque_status;
+  if (mode === "CHEQUE") {
+    chequeStatus = raw.cheque_status || "received";
+    paymentStatus = chequeStatus === "cleared" ? "confirmed" : chequeStatus === "bounced" ? "failed" : "pending";
+  }
+
+  const safeRef = (raw.transaction_reference || "").trim();
+  const entry: PaymentEntry = {
+    id: `pe-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+    receipt_id: receiptId,
+    payment_mode: mode,
+    amount,
+    payment_status: paymentStatus,
+    transaction_reference: safeRef || undefined,
+    receiving_account_id: raw.receiving_account_id || undefined,
+    receiving_account_label: raw.receiving_account_label || undefined,
+    bank_name: raw.bank_name ? raw.bank_name.trim() : undefined,
+    transfer_type: raw.transfer_type || undefined,
+    provider: raw.provider ? raw.provider.trim() : undefined,
+    upi_id: raw.upi_id ? raw.upi_id.trim() : undefined,
+    card_type: raw.card_type || undefined,
+    card_network: raw.card_network || undefined,
+    cheque_number: raw.cheque_number ? raw.cheque_number.trim() : undefined,
+    cheque_date: raw.cheque_date || undefined,
+    deposit_date: raw.deposit_date || undefined,
+    cleared_at: chequeStatus === "cleared" ? (raw.cleared_at || fallbackDate) : undefined,
+    cheque_status: chequeStatus,
+    payment_date: raw.payment_date || fallbackDate,
+    denominations: normalizedDenominations,
+    coins_amount: coinsAmt,
+    attachments: Array.isArray(raw.attachments) ? raw.attachments.slice(0, 5) : undefined,
+    notes: raw.notes ? raw.notes.trim() : undefined,
+  };
+
+  return entry;
+}
+
+/**
+ * Record a payment (single or multi-mode split entries) and optionally allocate to specific bills.
+ * Only confirmed payment entries (and cleared cheques) reduce customer balance or add allocatable credit.
  */
 export function recordPayment(paymentData: {
   customer_id: string;
@@ -1080,17 +1487,67 @@ export function recordPayment(paymentData: {
   payment_mode: any;
   reference_number?: string;
   notes?: string;
+  entries?: Omit<PaymentEntry, "id" | "receipt_id">[];
   allocations?: { bill_id: string; bill_number: string; allocated_amount: number }[];
 }): Payment {
   const payments = getPayments();
   const bills = getBills();
   const customers = getCustomers();
 
-  const totalAllocated = (paymentData.allocations || []).reduce((acc, a) => acc + a.allocated_amount, 0);
-  const unallocated = Math.max(0, paymentData.amount - totalAllocated);
-
   const paymentId = `pay-${Date.now()}`;
   const receiptNo = `RCP-${new Date().getFullYear()}-${(payments.length + 1).toString().padStart(4, "0")}`;
+
+  let normalizedEntries: PaymentEntry[] | undefined;
+  if (Array.isArray(paymentData.entries) && paymentData.entries.length > 0) {
+    normalizedEntries = paymentData.entries.map((raw, idx) =>
+      sanitizePaymentEntryInput(raw, idx, paymentId, paymentData.payment_date)
+    );
+    const entriesSum = Math.round(normalizedEntries.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+    const expectedTotal = Math.round((Number(paymentData.amount) || entriesSum) * 100) / 100;
+    if (Math.abs(entriesSum - expectedTotal) > MONEY_EPSILON) {
+      throw new Error(
+        `Total of payment entries (₹${entriesSum.toFixed(2)}) does not match receipt amount (₹${expectedTotal.toFixed(2)}).`
+      );
+    }
+  }
+
+  const confirmedAmt = normalizedEntries
+    ? Math.round(
+        normalizedEntries.reduce((s, e) => (isPaymentEntryConfirmed(e) ? s + e.amount : s), 0) * 100
+      ) / 100
+    : paymentData.amount;
+
+  const pendingAmt = normalizedEntries
+    ? Math.round(
+        normalizedEntries.reduce((s, e) => (isPaymentEntryPending(e) ? s + e.amount : s), 0) * 100
+      ) / 100
+    : 0;
+
+  const totalAllocated = (paymentData.allocations || []).reduce((acc, a) => acc + a.allocated_amount, 0);
+  if (totalAllocated > confirmedAmt + MONEY_EPSILON) {
+    throw new Error(
+      `Bill allocation total (₹${totalAllocated.toFixed(2)}) exceeds confirmed receipt amount (₹${confirmedAmt.toFixed(2)}).`
+    );
+  }
+  const unallocated = Math.max(0, Math.round((confirmedAmt - totalAllocated) * 100) / 100);
+
+  const allocationStatus: Payment["allocation_status"] =
+    confirmedAmt <= MONEY_EPSILON && pendingAmt > MONEY_EPSILON
+      ? "pending_confirmation"
+      : unallocated <= MONEY_EPSILON && confirmedAmt > MONEY_EPSILON
+      ? "fully_allocated"
+      : totalAllocated > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  const primaryMode = normalizedEntries && normalizedEntries.length > 0
+    ? normalizedEntries[0].payment_mode
+    : paymentData.payment_mode;
+
+  const derivedRef =
+    paymentData.reference_number ||
+    normalizedEntries?.map((e) => e.transaction_reference || e.cheque_number).filter(Boolean).join(", ") ||
+    undefined;
 
   const payment: Payment = {
     id: paymentId,
@@ -1099,12 +1556,16 @@ export function recordPayment(paymentData: {
     customer_id: paymentData.customer_id,
     customer_name: paymentData.customer_name,
     amount: paymentData.amount,
-    payment_mode: paymentData.payment_mode,
-    reference_number: paymentData.reference_number,
+    payment_mode: primaryMode,
+    reference_number: derivedRef,
     notes: paymentData.notes,
     unallocated_amount: unallocated,
     status: "posted",
     is_imported: false,
+    confirmed_amount: confirmedAmt,
+    pending_amount: pendingAmt,
+    allocation_status: allocationStatus,
+    entries: normalizedEntries,
     allocations: (paymentData.allocations || []).map(a => ({
       id: `alloc-${Date.now()}-${Math.random()}`,
       payment_id: paymentId,
@@ -1136,15 +1597,145 @@ export function recordPayment(paymentData: {
     }
   }
 
-  // Update customer balance
+  // Update customer balance ONLY by confirmed amount (pending/uncleared cheques wait until cleared)
   const cIdx = customers.findIndex(c => c.id === paymentData.customer_id);
-  if (cIdx >= 0) {
-    customers[cIdx].total_paid_amount += paymentData.amount;
-    customers[cIdx].current_balance -= paymentData.amount;
+  if (cIdx >= 0 && Math.abs(confirmedAmt) > MONEY_EPSILON) {
+    customers[cIdx].total_paid_amount += confirmedAmt;
+    customers[cIdx].current_balance -= confirmedAmt;
     saveCustomers(customers);
   }
 
+  const modeSummary = normalizedEntries
+    ? normalizedEntries.map((e) => `${e.payment_mode} ₹${e.amount}`).join(" + ")
+    : `${payment.payment_mode} ₹${payment.amount}`;
+  addAuditLog({
+    action: "RECORD_PAYMENT",
+    entity: `Receipt ${receiptNo} (${payment.customer_name})`,
+    notes: `Recorded ₹${payment.amount} [${modeSummary}]. Confirmed credit: ₹${confirmedAmt}, Pending confirmation: ₹${pendingAmt}.`,
+  });
+
   return payment;
+}
+
+/**
+ * Update status of an individual payment entry (e.g. Cheque Received -> Deposited -> Cleared/Bounced,
+ * or UPI/Bank/Card Pending -> Confirmed/Failed).
+ * Atomically reconciles customer balance & receipt unallocated credit without duplicate counting.
+ */
+export function updatePaymentEntryStatus(params: {
+  paymentId: string;
+  entryId: string;
+  payment_status?: PaymentEntryStatus;
+  cheque_status?: ChequeStatus;
+  deposit_date?: string;
+  cleared_at?: string;
+  notes?: string;
+  actor?: string;
+}): { success: boolean; payment?: Payment; error?: string } {
+  const role = getStoredUserRole();
+  if (role !== "owner" && role !== "manager" && role !== "admin") {
+    return {
+      success: false,
+      error: "Authorization required: Only Owner, Manager or Admin can update cheque or payment verification status.",
+    };
+  }
+
+  const payments = getPayments();
+  const pIdx = payments.findIndex((p) => p.id === params.paymentId);
+  if (pIdx === -1) return { success: false, error: "Payment receipt not found." };
+
+  const existing = payments[pIdx];
+  if (existing.status !== "posted") {
+    return { success: false, error: "Cannot update entries on a voided payment receipt." };
+  }
+
+  const oldConfirmed = getPaymentConfirmedAmount(existing);
+  const currentEntries = getNormalizedPaymentEntries(existing).map((e) => ({ ...e }));
+  const eIdx = currentEntries.findIndex((e) => e.id === params.entryId);
+  if (eIdx === -1) return { success: false, error: "Payment entry line not found." };
+
+  const target = { ...currentEntries[eIdx] };
+  const isCheque = (target.payment_mode || "").toUpperCase().trim() === "CHEQUE";
+
+  if (isCheque && params.cheque_status) {
+    target.cheque_status = params.cheque_status;
+    target.payment_status =
+      params.cheque_status === "cleared" ? "confirmed" : params.cheque_status === "bounced" ? "failed" : "pending";
+    if (params.deposit_date) target.deposit_date = params.deposit_date;
+    if (params.cheque_status === "cleared") {
+      target.cleared_at = params.cleared_at || new Date().toISOString().slice(0, 10);
+    } else {
+      target.cleared_at = undefined;
+    }
+  } else if (params.payment_status) {
+    target.payment_status = params.payment_status;
+    if (isCheque) {
+      target.cheque_status =
+        params.payment_status === "confirmed" ? "cleared" : params.payment_status === "failed" ? "bounced" : "deposited";
+    }
+  }
+
+  if (params.notes !== undefined) {
+    target.notes = params.notes.trim() || undefined;
+  }
+
+  currentEntries[eIdx] = target;
+
+  const updatedDraft: Payment = {
+    ...existing,
+    entries: currentEntries,
+  };
+
+  const newConfirmed = getPaymentConfirmedAmount(updatedDraft);
+  const newPending = getPaymentPendingAmount(updatedDraft);
+  const currentAllocated = (existing.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+
+  if (newConfirmed + MONEY_EPSILON < currentAllocated) {
+    return {
+      success: false,
+      error: `Cannot reduce confirmed amount below ₹${currentAllocated.toFixed(2)} because it is already allocated to bills.`,
+    };
+  }
+
+  const newUnallocated = Math.max(0, Math.round((newConfirmed - currentAllocated) * 100) / 100);
+  updatedDraft.confirmed_amount = newConfirmed;
+  updatedDraft.pending_amount = newPending;
+  updatedDraft.unallocated_amount = newUnallocated;
+  updatedDraft.allocation_status =
+    newConfirmed <= MONEY_EPSILON && newPending > MONEY_EPSILON
+      ? "pending_confirmation"
+      : newUnallocated <= MONEY_EPSILON && newConfirmed > MONEY_EPSILON
+      ? "fully_allocated"
+      : currentAllocated > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  payments[pIdx] = updatedDraft;
+  savePayments(payments);
+
+  const delta = Math.round((newConfirmed - oldConfirmed) * 100) / 100;
+  if (Math.abs(delta) > MONEY_EPSILON) {
+    const customers = getCustomers();
+    const cIdx = customers.findIndex(
+      (c) =>
+        c.id === existing.customer_id ||
+        c.name.trim().toUpperCase() === existing.customer_name.trim().toUpperCase()
+    );
+    if (cIdx >= 0) {
+      customers[cIdx].total_paid_amount += delta;
+      customers[cIdx].current_balance -= delta;
+      saveCustomers(customers);
+    }
+  }
+
+  addAuditLog({
+    action: "UPDATE_PAYMENT_ENTRY_STATUS",
+    entity: `Receipt ${existing.receipt_number} (${existing.customer_name})`,
+    actor: params.actor,
+    notes: `${target.payment_mode} entry ₹${target.amount} status set to "${target.cheque_status || target.payment_status}". Confirmed delta: ${delta >= 0 ? "+" : ""}₹${delta.toFixed(2)}.`,
+  });
+
+  return { success: true, payment: updatedDraft };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1259,8 +1850,9 @@ export function getCustomerUnallocatedPayments(customerIdOrName: string): Paymen
     const matchName = (p.customer_name || "").trim().toUpperCase() === target;
     if (!matchId && !matchName) return false;
 
+    const confirmedAmt = getPaymentConfirmedAmount(p);
     const allocated = (p.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
-    const unallocated = Math.max(0, (p.amount || 0) - allocated);
+    const unallocated = Math.max(0, confirmedAmt - allocated);
     return unallocated > MONEY_EPSILON;
   });
 }
@@ -1346,8 +1938,9 @@ export function allocatePaymentToBills(params: {
     return { success: false, error: "Cannot allocate a voided payment." };
   }
 
+  const confirmedAmt = getPaymentConfirmedAmount(payment);
   const currentAllocated = (payment.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
-  const availableUnallocated = Math.max(0, payment.amount - currentAllocated);
+  const availableUnallocated = Math.max(0, confirmedAmt - currentAllocated);
 
   const validRequests = (params.allocations || []).filter(a => (a.allocated_amount || 0) > MONEY_EPSILON);
   if (validRequests.length === 0) {
@@ -1419,7 +2012,13 @@ export function allocatePaymentToBills(params: {
   }
 
   const newTotalAllocated = payment.allocations.reduce((s, a) => s + (a.allocated_amount || 0), 0);
-  payment.unallocated_amount = Math.max(0, payment.amount - newTotalAllocated);
+  payment.unallocated_amount = Math.max(0, confirmedAmt - newTotalAllocated);
+  payment.allocation_status =
+    payment.unallocated_amount <= MONEY_EPSILON && confirmedAmt > MONEY_EPSILON
+      ? "fully_allocated"
+      : newTotalAllocated > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
   payments[payIdx] = payment;
   savePayments(payments);
 
@@ -1549,12 +2148,51 @@ export const INITIAL_HARDWARE_ITEMS: HardwareItem[] = [
 ];
 
 export const INITIAL_PAYMENT_MODES: PaymentModeOption[] = [
-  { id: "pm-1", code: "CASH", label: "Cash Payment", isActive: true, isSystem: true },
-  { id: "pm-2", code: "UPI", label: "UPI (PhonePe / GooglePay / QR)", isActive: true, isSystem: true },
-  { id: "pm-3", code: "CC UPI", label: "Credit Card UPI", isActive: true, isSystem: false },
-  { id: "pm-4", code: "SBI", label: "SBI Current Account", isActive: true, isSystem: false },
-  { id: "pm-5", code: "BANK_TRANSFER", label: "Bank Transfer (NEFT / RTGS)", isActive: true, isSystem: true },
-  { id: "pm-6", code: "CHEQUE", label: "Cheque Clearing", isActive: true, isSystem: false },
+  { id: "pm-1", code: "CASH", label: "Cash Payment (Denomination)", isActive: true, isSystem: true },
+  { id: "pm-2", code: "UPI", label: "UPI (PhonePe / GPay / Paytm)", isActive: true, isSystem: true },
+  { id: "pm-5", code: "BANK_TRANSFER", label: "Bank Transfer", isActive: true, isSystem: true },
+  { id: "pm-7", code: "CREDIT_CARD", label: "Credit Card (POS)", isActive: true, isSystem: true },
+  { id: "pm-8", code: "DEBIT_CARD", label: "Debit Card (POS)", isActive: true, isSystem: true },
+  { id: "pm-6", code: "CHEQUE", label: "Cheque Clearing", isActive: true, isSystem: true },
+  { id: "pm-9", code: "NEFT", label: "NEFT Transfer", isActive: true, isSystem: true },
+  { id: "pm-10", code: "RTGS", label: "RTGS Transfer", isActive: true, isSystem: true },
+  { id: "pm-11", code: "IMPS", label: "IMPS Transfer", isActive: true, isSystem: true },
+  { id: "pm-12", code: "OTHER", label: "Other Payment Mode", isActive: true, isSystem: true },
+  { id: "pm-3", code: "CC UPI", label: "Legacy Credit Card UPI", isActive: true, isSystem: false },
+  { id: "pm-4", code: "SBI", label: "Legacy SBI Current Account", isActive: true, isSystem: false },
+];
+
+export const INITIAL_BANK_ACCOUNTS: BusinessBankAccount[] = [
+  {
+    id: "ba-sbi-main",
+    bank_name: "State Bank of India",
+    account_display_name: "SBI Current Account (Primary)",
+    account_number_masked: "XXXX-4821",
+    account_type: "current",
+    ifsc_code: "SBIN0001234",
+    is_active: true,
+    created_at: "2026-04-01T00:00:00.000Z",
+  },
+  {
+    id: "ba-hdfc-main",
+    bank_name: "HDFC Bank",
+    account_display_name: "HDFC Business Current A/c",
+    account_number_masked: "XXXX-9014",
+    account_type: "current",
+    ifsc_code: "HDFC0002468",
+    is_active: true,
+    created_at: "2026-04-01T00:00:00.000Z",
+  },
+];
+
+export const INITIAL_UPI_PROVIDERS: UpiProviderOption[] = [
+  { id: "upi-phonepe", name: "PhonePe", isActive: true, isSystem: true },
+  { id: "upi-gpay", name: "Google Pay", isActive: true, isSystem: true },
+  { id: "upi-paytm", name: "Paytm", isActive: true, isSystem: true },
+  { id: "upi-bharatpe", name: "BharatPe", isActive: true, isSystem: true },
+  { id: "upi-bhim", name: "BHIM", isActive: true, isSystem: true },
+  { id: "upi-amazonpay", name: "Amazon Pay", isActive: true, isSystem: true },
+  { id: "upi-other", name: "Other", isActive: true, isSystem: true },
 ];
 
 export const INITIAL_EXPENSE_CATEGORIES: ExpenseCategoryOption[] = [
@@ -1958,8 +2596,17 @@ export function getPaymentModes(): PaymentModeOption[] {
     return INITIAL_PAYMENT_MODES;
   }
   try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_PAYMENT_MODES;
+    const parsed = JSON.parse(raw) as PaymentModeOption[];
+    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_PAYMENT_MODES;
+    // Non-destructively ensure all 10 standard modes exist in stored list
+    const existingCodes = new Set(parsed.map((m) => (m.code || "").toUpperCase().trim()));
+    const missingSystem = INITIAL_PAYMENT_MODES.filter((m) => !existingCodes.has(m.code));
+    if (missingSystem.length > 0) {
+      const merged = [...parsed, ...missingSystem];
+      localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(merged));
+      return merged;
+    }
+    return parsed;
   } catch {
     return INITIAL_PAYMENT_MODES;
   }
@@ -2062,6 +2709,253 @@ export function deletePaymentMode(
     entity: `Payment Mode: ${deleted.code}`,
     actor: actor || "System Administrator (Admin Account)",
     notes: `Removed custom payment channel "${deleted.code}".`,
+  });
+
+  return { success: true };
+}
+
+/* ---------------- BUSINESS BANK ACCOUNTS CRUD ---------------- */
+
+export function getBusinessBankAccounts(): BusinessBankAccount[] {
+  if (!isClient()) return INITIAL_BANK_ACCOUNTS;
+  const raw = localStorage.getItem(STORAGE_KEYS.BANK_ACCOUNTS);
+  if (!raw) {
+    localStorage.setItem(STORAGE_KEYS.BANK_ACCOUNTS, JSON.stringify(INITIAL_BANK_ACCOUNTS));
+    return INITIAL_BANK_ACCOUNTS;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : INITIAL_BANK_ACCOUNTS;
+  } catch {
+    return INITIAL_BANK_ACCOUNTS;
+  }
+}
+
+export function saveBusinessBankAccounts(accounts: BusinessBankAccount[]): void {
+  if (isClient()) {
+    localStorage.setItem(STORAGE_KEYS.BANK_ACCOUNTS, JSON.stringify(accounts));
+    window.dispatchEvent(new Event("tpm_data_updated"));
+  }
+}
+
+function assertAdminOrOwner(actionName: string): string | null {
+  const role = getStoredUserRole();
+  if (role !== "owner" && role !== "admin") {
+    return `Authorization required: Only Owner or Admin can ${actionName}.`;
+  }
+  return null;
+}
+
+export function addBusinessBankAccount(
+  data: {
+    bank_name: string;
+    account_display_name: string;
+    account_number_masked: string;
+    account_type: BusinessBankAccount["account_type"];
+    ifsc_code?: string;
+  },
+  actor?: string
+): { success: boolean; account?: BusinessBankAccount; error?: string } {
+  const authErr = assertAdminOrOwner("add business bank accounts");
+  if (authErr) return { success: false, error: authErr };
+
+  const bankName = (data.bank_name || "").trim();
+  const displayName = (data.account_display_name || "").trim();
+  const masked = (data.account_number_masked || "").trim();
+  if (!bankName || !displayName || !masked) {
+    return { success: false, error: "Bank name, account display name, and masked account number are required." };
+  }
+
+  const accounts = getBusinessBankAccounts();
+  if (accounts.some((a) => a.account_display_name.toLowerCase() === displayName.toLowerCase())) {
+    return { success: false, error: `A bank account named "${displayName}" already exists.` };
+  }
+
+  const cleanMasked =
+    masked.length > 4 && !masked.includes("X") && !masked.includes("*")
+      ? `XXXX-${masked.slice(-4)}`
+      : masked;
+
+  const newAccount: BusinessBankAccount = {
+    id: `ba-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    bank_name: bankName,
+    account_display_name: displayName,
+    account_number_masked: cleanMasked,
+    account_type: data.account_type || "current",
+    ifsc_code: data.ifsc_code ? data.ifsc_code.trim().toUpperCase() : undefined,
+    is_active: true,
+    created_at: new Date().toISOString(),
+  };
+
+  accounts.push(newAccount);
+  saveBusinessBankAccounts(accounts);
+
+  addAuditLog({
+    action: "ADD_BANK_ACCOUNT",
+    entity: `Bank Account: ${newAccount.account_display_name}`,
+    actor,
+    notes: `Added ${newAccount.bank_name} (${newAccount.account_number_masked}, ${newAccount.account_type}).`,
+  });
+
+  return { success: true, account: newAccount };
+}
+
+export function updateBusinessBankAccount(
+  id: string,
+  updates: Partial<Pick<BusinessBankAccount, "bank_name" | "account_display_name" | "account_number_masked" | "account_type" | "ifsc_code" | "is_active">>,
+  actor?: string
+): { success: boolean; account?: BusinessBankAccount; error?: string } {
+  const authErr = assertAdminOrOwner("update business bank accounts");
+  if (authErr) return { success: false, error: authErr };
+
+  const accounts = getBusinessBankAccounts();
+  const idx = accounts.findIndex((a) => a.id === id);
+  if (idx === -1) return { success: false, error: "Business bank account not found." };
+
+  const old = accounts[idx];
+  const updated: BusinessBankAccount = {
+    ...old,
+    bank_name: updates.bank_name !== undefined ? updates.bank_name.trim() : old.bank_name,
+    account_display_name: updates.account_display_name !== undefined ? updates.account_display_name.trim() : old.account_display_name,
+    account_number_masked: updates.account_number_masked !== undefined ? updates.account_number_masked.trim() : old.account_number_masked,
+    account_type: updates.account_type !== undefined ? updates.account_type : old.account_type,
+    ifsc_code: updates.ifsc_code !== undefined ? updates.ifsc_code.trim().toUpperCase() || undefined : old.ifsc_code,
+    is_active: updates.is_active !== undefined ? updates.is_active : old.is_active,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (!updated.bank_name || !updated.account_display_name || !updated.account_number_masked) {
+    return { success: false, error: "Bank name, display name, and masked number cannot be empty." };
+  }
+
+  accounts[idx] = updated;
+  saveBusinessBankAccounts(accounts);
+
+  addAuditLog({
+    action: "UPDATE_BANK_ACCOUNT",
+    entity: `Bank Account: ${updated.account_display_name}`,
+    actor,
+    notes: `Updated ${updated.bank_name} (${updated.account_number_masked}). Active: ${updated.is_active}.`,
+  });
+
+  return { success: true, account: updated };
+}
+
+/* ---------------- UPI PROVIDERS CRUD ---------------- */
+
+export function getUpiProviders(): UpiProviderOption[] {
+  if (!isClient()) return INITIAL_UPI_PROVIDERS;
+  const raw = localStorage.getItem(STORAGE_KEYS.UPI_PROVIDERS);
+  if (!raw) {
+    localStorage.setItem(STORAGE_KEYS.UPI_PROVIDERS, JSON.stringify(INITIAL_UPI_PROVIDERS));
+    return INITIAL_UPI_PROVIDERS;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_UPI_PROVIDERS;
+  } catch {
+    return INITIAL_UPI_PROVIDERS;
+  }
+}
+
+export function saveUpiProviders(providers: UpiProviderOption[]): void {
+  if (isClient()) {
+    localStorage.setItem(STORAGE_KEYS.UPI_PROVIDERS, JSON.stringify(providers));
+    window.dispatchEvent(new Event("tpm_data_updated"));
+  }
+}
+
+export function addUpiProvider(
+  name: string,
+  actor?: string
+): { success: boolean; provider?: UpiProviderOption; error?: string } {
+  const authErr = assertAdminOrOwner("add UPI providers");
+  if (authErr) return { success: false, error: authErr };
+
+  const clean = (name || "").trim();
+  if (!clean) return { success: false, error: "UPI provider name is required." };
+
+  const providers = getUpiProviders();
+  if (providers.some((p) => p.name.toLowerCase() === clean.toLowerCase())) {
+    return { success: false, error: `UPI provider "${clean}" already exists.` };
+  }
+
+  const created: UpiProviderOption = {
+    id: `upi-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    name: clean,
+    isActive: true,
+    isSystem: false,
+    created_at: new Date().toISOString(),
+  };
+
+  providers.push(created);
+  saveUpiProviders(providers);
+
+  addAuditLog({
+    action: "ADD_UPI_PROVIDER",
+    entity: `UPI Provider: ${created.name}`,
+    actor,
+    notes: `Added UPI provider "${created.name}".`,
+  });
+
+  return { success: true, provider: created };
+}
+
+export function updateUpiProvider(
+  id: string,
+  updates: Partial<Pick<UpiProviderOption, "name" | "isActive">>,
+  actor?: string
+): { success: boolean; provider?: UpiProviderOption; error?: string } {
+  const authErr = assertAdminOrOwner("update UPI providers");
+  if (authErr) return { success: false, error: authErr };
+
+  const providers = getUpiProviders();
+  const idx = providers.findIndex((p) => p.id === id);
+  if (idx === -1) return { success: false, error: "UPI provider not found." };
+
+  const old = providers[idx];
+  const updated: UpiProviderOption = {
+    ...old,
+    name: updates.name !== undefined ? updates.name.trim() || old.name : old.name,
+    isActive: updates.isActive !== undefined ? updates.isActive : old.isActive,
+  };
+  providers[idx] = updated;
+  saveUpiProviders(providers);
+
+  addAuditLog({
+    action: "UPDATE_UPI_PROVIDER",
+    entity: `UPI Provider: ${updated.name}`,
+    actor,
+    notes: `Updated UPI provider "${updated.name}". Active: ${updated.isActive}.`,
+  });
+
+  return { success: true, provider: updated };
+}
+
+export function deleteUpiProvider(
+  id: string,
+  actor?: string
+): { success: boolean; error?: string } {
+  const authErr = assertAdminOrOwner("remove UPI providers");
+  if (authErr) return { success: false, error: authErr };
+
+  const providers = getUpiProviders();
+  const idx = providers.findIndex((p) => p.id === id);
+  if (idx === -1) return { success: false, error: "UPI provider not found." };
+
+  const target = providers[idx];
+  if (target.isSystem) {
+    return { success: false, error: `Default UPI provider "${target.name}" cannot be deleted. You can deactivate it instead.` };
+  }
+
+  providers.splice(idx, 1);
+  saveUpiProviders(providers);
+
+  addAuditLog({
+    action: "REMOVE_UPI_PROVIDER",
+    entity: `UPI Provider: ${target.name}`,
+    actor,
+    notes: `Removed custom UPI provider "${target.name}".`,
   });
 
   return { success: true };

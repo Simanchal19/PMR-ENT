@@ -4,33 +4,52 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { 
   getPayments, 
   getCustomers, 
-  getBills, 
   recordPayment, 
   createCustomer,
   getPaymentModes,
+  getBusinessBankAccounts,
+  getUpiProviders,
+  getPaymentConfirmedAmount,
+  getPaymentPendingAmount,
+  getNormalizedPaymentEntries,
+  getDetailedCollectionChannel,
+  updatePaymentEntryStatus,
   getStoredUserRole
 } from "@/lib/storage";
-import { Payment, Customer, Bill, PaymentMode, PaymentModeOption } from "@/lib/types";
+import {
+  Payment,
+  Customer,
+  PaymentMode,
+  PaymentModeOption,
+  BusinessBankAccount,
+  UpiProviderOption,
+  ChequeStatus,
+  PaymentEntryStatus,
+} from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString } from "@/lib/utils";
 import { getClientSession } from "@/lib/auth";
 import { 
   Search, 
   Plus, 
   CreditCard, 
-  DollarSign, 
   X, 
   Check, 
-  Receipt, 
-  Wallet, 
   Layers, 
   Zap, 
   ChevronDown, 
   CheckCircle2, 
-  Sparkles,
-  Settings2
+  AlertTriangle,
+  Clock,
+  ShieldAlert,
 } from "lucide-react";
 import PaymentAllocationModal from "@/components/payments/PaymentAllocationModal";
 import { PaymentModeManagerModal } from "@/components/admin/MasterCatalogModals";
+import PaymentEntryCard, {
+  DraftPaymentEntry,
+  createDefaultDraftEntry,
+  draftToPaymentEntry,
+  validateDraftEntry,
+} from "@/components/payments/PaymentEntryFields";
 
 export default function PaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -48,16 +67,35 @@ export default function PaymentsPage() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const [payDate, setPayDate] = useState(getTodayDateString());
-  const [payAmount, setPayAmount] = useState("");
-  const [payMode, setPayMode] = useState<PaymentMode>("CASH");
-  const [refNo, setRefNo] = useState("");
+  const [receiptAmount, setReceiptAmount] = useState("");
+  const [receiptAmountManual, setReceiptAmountManual] = useState(false);
   const [notes, setNotes] = useState("");
+  const [draftEntries, setDraftEntries] = useState<DraftPaymentEntry[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // Dynamic Master Modes
+  // Dynamic Master Modes, Bank Accounts & UPI Providers
   const [paymentModes, setPaymentModes] = useState<PaymentModeOption[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
+  const [upiProviders, setUpiProviders] = useState<UpiProviderOption[]>([]);
   const [showModesModal, setShowModesModal] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canApproveStatus, setCanApproveStatus] = useState(false);
   const [customerParamHandled, setCustomerParamHandled] = useState(false);
+
+  // Cheque / Pending entry status quick update modal
+  const [statusModalTarget, setStatusModalTarget] = useState<{
+    payment: Payment;
+    entryId: string;
+    mode: string;
+    amount: number;
+    currentChequeStatus?: ChequeStatus;
+    currentPaymentStatus: PaymentEntryStatus;
+    reference?: string;
+  } | null>(null);
+  const [nextChequeStatus, setNextChequeStatus] = useState<ChequeStatus>("cleared");
+  const [nextPayStatus, setNextPayStatus] = useState<PaymentEntryStatus>("confirmed");
+  const [nextDepositDate, setNextDepositDate] = useState(getTodayDateString());
+  const [statusNote, setStatusNote] = useState("");
 
   useEffect(() => {
     if (customerParamHandled || customers.length === 0) return;
@@ -68,6 +106,14 @@ export default function PaymentsPage() {
         if (cust) {
           setSelectedCustomerId(cust.id);
           setCustomerSearch(cust.name);
+          const banks = getBusinessBankAccounts().filter((b) => b.is_active);
+          const upis = getUpiProviders().filter((u) => u.isActive);
+          setDraftEntries([
+            createDefaultDraftEntry("CASH", getTodayDateString(), upis[0]?.name || "PhonePe", banks[0]),
+          ]);
+          setReceiptAmount("");
+          setReceiptAmountManual(false);
+          setFormError(null);
           setShowAddModal(true);
         }
       }
@@ -80,10 +126,13 @@ export default function PaymentsPage() {
     const custs = getCustomers();
     setCustomers(custs);
     setPaymentModes(getPaymentModes());
+    setBankAccounts(getBusinessBankAccounts());
+    setUpiProviders(getUpiProviders());
 
     const session = getClientSession();
     const role = session?.user?.role || getStoredUserRole();
     setIsAdmin(role === "admin" || role === "owner");
+    setCanApproveStatus(role === "owner" || role === "manager" || role === "admin");
   };
 
   useEffect(() => {
@@ -164,62 +213,205 @@ export default function PaymentsPage() {
   };
 
   const handleOpenAddModal = () => {
+    const today = getTodayDateString();
+    const activeBanks = bankAccounts.filter((b) => b.is_active);
+    const activeUpis = upiProviders.filter((u) => u.isActive);
     setSelectedCustomerId("");
     setCustomerSearch("");
     setIsDropdownOpen(false);
-    setPayAmount("");
-    setRefNo("");
+    setPayDate(today);
+    setReceiptAmount("");
+    setReceiptAmountManual(false);
     setNotes("");
+    setFormError(null);
+    setDraftEntries([
+      createDefaultDraftEntry("CASH", today, activeUpis[0]?.name || "PhonePe", activeBanks[0]),
+    ]);
     setShowAddModal(true);
+  };
+
+  const entriesTotalAmount = useMemo(
+    () =>
+      Math.round(
+        draftEntries.reduce((acc, item) => acc + (parseFloat(item.amount) || 0), 0) * 100
+      ) / 100,
+    [draftEntries]
+  );
+
+  const effectiveReceiptAmount = useMemo(() => {
+    const manual = parseFloat(receiptAmount);
+    if (receiptAmountManual) return Number.isFinite(manual) ? Math.round(manual * 100) / 100 : 0;
+    if (receiptAmount.trim() !== "" && Number.isFinite(manual)) return Math.round(manual * 100) / 100;
+    return entriesTotalAmount;
+  }, [receiptAmount, receiptAmountManual, entriesTotalAmount]);
+
+  const totalsDiff = Math.round((effectiveReceiptAmount - entriesTotalAmount) * 100) / 100;
+  const hasReceiptMismatch =
+    draftEntries.length > 0 &&
+    (effectiveReceiptAmount > 0 || entriesTotalAmount > 0) &&
+    Math.abs(totalsDiff) > 0.005;
+
+  const handleUpdateDraftEntry = (localId: string, updated: DraftPaymentEntry) => {
+    setFormError(null);
+    setDraftEntries((prev) => {
+      const next = prev.map((e) => (e.localId === localId ? updated : e));
+      if (!receiptAmountManual && next.length === 1) {
+        const singleAmt = parseFloat(next[0].amount);
+        setReceiptAmount(Number.isFinite(singleAmt) && singleAmt > 0 ? next[0].amount : "");
+      }
+      return next;
+    });
+  };
+
+  const handleAddDraftEntry = () => {
+    setFormError(null);
+    const activeBanks = bankAccounts.filter((b) => b.is_active);
+    const activeUpis = upiProviders.filter((u) => u.isActive);
+    const usedModes = new Set(draftEntries.map((d) => d.payment_mode));
+    const suggestedMode: PaymentMode = !usedModes.has("UPI")
+      ? "UPI"
+      : !usedModes.has("BANK_TRANSFER")
+      ? "BANK_TRANSFER"
+      : !usedModes.has("CHEQUE")
+      ? "CHEQUE"
+      : "CASH";
+
+    setDraftEntries((prev) => [
+      ...prev,
+      createDefaultDraftEntry(suggestedMode, payDate, activeUpis[0]?.name || "PhonePe", activeBanks[0]),
+    ]);
+  };
+
+  const handleRemoveDraftEntry = (localId: string) => {
+    setFormError(null);
+    setDraftEntries((prev) => prev.filter((e) => e.localId !== localId));
   };
 
   const handleRecordPayment = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
     if (!selectedCustomerId) {
-      alert("Please select a customer / party name.");
+      setFormError("Please select a customer / party name.");
       return;
     }
-    const cust = customers.find(c => c.id === selectedCustomerId);
-    if (!cust) return;
+    const cust = customers.find((c) => c.id === selectedCustomerId);
+    if (!cust) {
+      setFormError("Selected customer record was not found.");
+      return;
+    }
 
-    const amt = parseFloat(payAmount) || 0;
-    if (amt <= 0) return;
+    if (draftEntries.length === 0) {
+      setFormError("Please add at least one payment entry.");
+      return;
+    }
 
-    recordPayment({
-      customer_id: cust.id,
-      customer_name: cust.name,
-      payment_date: payDate,
-      amount: amt,
-      payment_mode: payMode,
-      reference_number: refNo.trim() || undefined,
-      notes: notes.trim() || undefined
-    });
+    for (let i = 0; i < draftEntries.length; i++) {
+      const err = validateDraftEntry(draftEntries[i], i);
+      if (err) {
+        setFormError(err);
+        return;
+      }
+    }
 
-    setShowAddModal(false);
-    setSelectedCustomerId("");
-    setCustomerSearch("");
-    setPayAmount("");
-    setRefNo("");
-    setNotes("");
+    if (effectiveReceiptAmount <= 0) {
+      setFormError("Total receipt amount must be greater than ₹0.");
+      return;
+    }
+
+    if (Math.abs(effectiveReceiptAmount - entriesTotalAmount) > 0.005) {
+      setFormError(
+        `Receipt Total (${formatCurrency(effectiveReceiptAmount)}) does not match Payment Breakdown Total (${formatCurrency(entriesTotalAmount)}). Adjust entries or sync totals before saving.`
+      );
+      return;
+    }
+
+    try {
+      const builtEntries = draftEntries.map((d) => draftToPaymentEntry(d, bankAccounts));
+      recordPayment({
+        customer_id: cust.id,
+        customer_name: cust.name,
+        payment_date: payDate,
+        amount: effectiveReceiptAmount,
+        payment_mode: builtEntries[0].payment_mode,
+        reference_number: builtEntries
+          .map((x) => x.transaction_reference || x.cheque_number)
+          .filter(Boolean)
+          .join(", ") || undefined,
+        notes: notes.trim() || undefined,
+        entries: builtEntries,
+      });
+
+      setShowAddModal(false);
+      setSelectedCustomerId("");
+      setCustomerSearch("");
+      setReceiptAmount("");
+      setReceiptAmountManual(false);
+      setDraftEntries([]);
+      setNotes("");
+      setFormError(null);
+    } catch (err: any) {
+      setFormError(err?.message || "Failed to save payment receipt.");
+    }
   };
 
-  const filtered = payments.filter(p => {
-    const unallocated = typeof p.unallocated_amount === "number"
-      ? p.unallocated_amount
-      : Math.max(0, p.amount - (p.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0));
+  const handleSaveEntryStatusUpdate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!statusModalTarget) return;
+    const isCheque = statusModalTarget.mode.toUpperCase() === "CHEQUE";
+    const res = updatePaymentEntryStatus({
+      paymentId: statusModalTarget.payment.id,
+      entryId: statusModalTarget.entryId,
+      ...(isCheque ? { cheque_status: nextChequeStatus, deposit_date: nextDepositDate || undefined } : { payment_status: nextPayStatus }),
+      notes: statusNote || undefined,
+    });
+    if (!res.success) {
+      alert(res.error || "Failed to update payment status.");
+      return;
+    }
+    setStatusModalTarget(null);
+    setStatusNote("");
+  };
 
-    const matchesMode = 
-      modeFilter === "ALL" ? true :
-      modeFilter === "UNALLOCATED" ? unallocated > 0.005 :
-      p.payment_mode === modeFilter;
+  const filtered = payments.filter((p) => {
+    const confirmedAmt = getPaymentConfirmedAmount(p);
+    const pendingAmt = getPaymentPendingAmount(p);
+    const allocated = (p.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+    const unallocated = Math.max(0, confirmedAmt - allocated);
+    const entries = getNormalizedPaymentEntries(p);
 
-    const matchesSearch = p.customer_name.toLowerCase().includes(search.toLowerCase()) ||
-      p.receipt_number.toLowerCase().includes(search.toLowerCase()) ||
-      (p.reference_number && p.reference_number.toLowerCase().includes(search.toLowerCase()));
+    const matchesMode =
+      modeFilter === "ALL"
+        ? true
+        : modeFilter === "UNALLOCATED"
+        ? unallocated > 0.005
+        : modeFilter === "PENDING"
+        ? pendingAmt > 0.005
+        : modeFilter === "BANK"
+        ? entries.some((e) => getDetailedCollectionChannel(e.payment_mode) === "bank")
+        : modeFilter === "CARD"
+        ? entries.some((e) => getDetailedCollectionChannel(e.payment_mode) === "card")
+        : entries.some((e) => (e.payment_mode || "").toUpperCase().trim() === modeFilter);
+
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      p.customer_name.toLowerCase().includes(q) ||
+      p.receipt_number.toLowerCase().includes(q) ||
+      (p.reference_number && p.reference_number.toLowerCase().includes(q)) ||
+      entries.some(
+        (e) =>
+          (e.payment_mode || "").toLowerCase().includes(q) ||
+          (e.provider || "").toLowerCase().includes(q) ||
+          (e.bank_name || "").toLowerCase().includes(q) ||
+          (e.cheque_number || "").toLowerCase().includes(q) ||
+          (e.transaction_reference || "").toLowerCase().includes(q)
+      );
     return matchesMode && matchesSearch;
   });
 
-  const totalCollected = filtered.reduce((acc, p) => acc + (p.amount || 0), 0);
+  const totalConfirmedCollected = filtered.reduce((acc, p) => acc + getPaymentConfirmedAmount(p), 0);
+  const totalPendingCollected = filtered.reduce((acc, p) => acc + getPaymentPendingAmount(p), 0);
 
   return (
     <div className="space-y-6">
@@ -230,13 +422,17 @@ export default function PaymentsPage() {
             Payments Received & Collections
           </h1>
           <p className="text-sm text-slate-500">
-            {payments.length} receipts • Total Collected: {formatCurrency(totalCollected)}
+            {filtered.length} receipts • Confirmed: <strong className="text-emerald-700">{formatCurrency(totalConfirmedCollected)}</strong>
+            {totalPendingCollected > 0 && (
+              <span> • Pending / Uncleared: <strong className="text-amber-600">{formatCurrency(totalPendingCollected)}</strong></span>
+            )}
           </p>
         </div>
 
         <button
           onClick={handleOpenAddModal}
-          className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors"
+          data-testid="open-record-payment-btn"
+          className="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-semibold shadow-sm transition-colors"
         >
           <CreditCard className="w-4 h-4" />
           <span>Record Payment</span>
@@ -244,47 +440,56 @@ export default function PaymentsPage() {
       </div>
 
       {/* Mode Filters & Search */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
-        <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg text-xs font-semibold w-full sm:w-auto">
-          {["ALL", "UNALLOCATED", "CASH", "UPI", "CC UPI", "SBI"].map((m) => (
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg text-xs font-semibold gap-0.5">
+          {[
+            { code: "ALL", label: "All" },
+            { code: "UNALLOCATED", label: "Unallocated" },
+            { code: "PENDING", label: "Pending / Uncleared" },
+            { code: "CASH", label: "Cash" },
+            { code: "UPI", label: "UPI" },
+            { code: "BANK", label: "Bank / NEFT / RTGS" },
+            { code: "CARD", label: "Card" },
+            { code: "CHEQUE", label: "Cheque" },
+          ].map((m) => (
             <button
-              key={m}
-              onClick={() => setModeFilter(m)}
-              className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-md transition-all ${
-                modeFilter === m ? "bg-white text-emerald-700 shadow-2xs font-bold" : "text-slate-600 hover:text-slate-900"
+              key={m.code}
+              onClick={() => setModeFilter(m.code)}
+              className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap ${
+                modeFilter === m.code ? "bg-white text-emerald-700 shadow-2xs font-bold" : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              {m === "UNALLOCATED" ? "Unallocated" : m}
+              {m.label}
             </button>
           ))}
         </div>
 
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search party, receipt, mode..."
+            placeholder="Search party, receipt, UTR, cheque..."
             className="w-full pl-9 pr-4 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
           />
         </div>
       </div>
 
-      {/* Table */}
+      {/* Table (Desktop) & Cards (Mobile) */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[700px]">
-            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold uppercase tracking-wider text-[11px]">
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left text-[11px]">
+            <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="py-3 px-4">Receipt No</th>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Customer Name</th>
-                <th className="py-3 px-4">Payment Mode</th>
-                <th className="py-3 px-4">Ref Number</th>
-                <th className="py-3 px-4 text-right">Amount Received</th>
-                <th className="py-3 px-4">Allocation Status</th>
-                <th className="py-3 px-4 text-center">Action</th>
+                <th className="py-2.5 px-2.5">Receipt No</th>
+                <th className="py-2.5 px-2.5">Date</th>
+                <th className="py-2.5 px-2.5">Customer</th>
+                <th className="py-2.5 px-2.5">Mode &amp; Breakdown</th>
+                <th className="py-2.5 px-2.5">Ref / UTR</th>
+                <th className="py-2.5 px-2.5 text-right">Amount</th>
+                <th className="py-2.5 px-2.5">Status</th>
+                <th className="py-2.5 px-2.5 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -295,48 +500,80 @@ export default function PaymentsPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.slice(0, 50).map((pay) => {
+                filtered.slice(0, 60).map((pay) => {
+                  const confirmedAmt = getPaymentConfirmedAmount(pay);
+                  const pendingAmt = getPaymentPendingAmount(pay);
                   const allocated = (pay.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
-                  const unallocated = Math.max(0, (pay.amount || 0) - allocated);
-                  const isFullyAllocated = unallocated <= 0.005;
+                  const unallocated = Math.max(0, confirmedAmt - allocated);
+                  const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
+                  const entries = getNormalizedPaymentEntries(pay);
+                  const actionEntry = entries.find((e) => e.payment_status === "pending" || e.payment_mode === "CHEQUE");
 
                   return (
                     <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-mono font-bold text-emerald-700">
+                      <td className="py-2.5 px-2.5 font-mono font-bold text-emerald-700 whitespace-nowrap">
                         {pay.receipt_number}
                       </td>
-                      <td className="py-3 px-4 text-slate-500 font-medium">
+                      <td className="py-2.5 px-2.5 text-slate-500 font-medium whitespace-nowrap">
                         {formatDate(pay.payment_date)}
                       </td>
-                      <td className="py-3 px-4 font-bold text-slate-900">
+                      <td className="py-2.5 px-2.5 font-bold text-slate-900">
                         {pay.customer_name}
                       </td>
-                      <td className="py-3 px-4">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          pay.payment_mode === "CASH" 
-                            ? "bg-amber-100 text-amber-800" 
-                            : pay.payment_mode === "UPI"
-                            ? "bg-blue-100 text-blue-800"
-                            : "bg-purple-100 text-purple-800"
-                        }`}>
-                          {pay.payment_mode}
-                        </span>
+                      <td className="py-2.5 px-2.5">
+                        <div className="flex flex-wrap gap-1 max-w-[235px]">
+                          {entries.map((ent) => {
+                            const m = (ent.payment_mode || "").toUpperCase();
+                            const badgeCls =
+                              m === "CASH"
+                                ? "bg-amber-100 text-amber-800"
+                                : m === "UPI" || m.includes("UPI")
+                                ? "bg-blue-100 text-blue-800"
+                                : m === "CHEQUE"
+                                ? ent.cheque_status === "cleared"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : ent.cheque_status === "bounced"
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-orange-100 text-orange-800"
+                                : "bg-purple-100 text-purple-800";
+                            return (
+                              <span key={ent.id} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${badgeCls}`}>
+                                <span>{ent.payment_mode}</span>
+                                {ent.provider && <span>· {ent.provider}</span>}
+                                {ent.cheque_status && <span>({ent.cheque_status})</span>}
+                                {entries.length > 1 && <span>· {formatCurrency(ent.amount)}</span>}
+                              </span>
+                            );
+                          })}
+                        </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-slate-500">
-                        {pay.reference_number || "—"}
+                      <td className="py-2.5 px-2.5 font-mono text-[10px] text-slate-500 max-w-[110px] truncate" title={pay.reference_number || ""}>
+                        {pay.reference_number ||
+                          entries.map((e) => e.cheque_number || e.transaction_reference).filter(Boolean).join(", ") ||
+                          "—"}
                       </td>
-                      <td className="py-3 px-4 text-right font-black text-slate-900 text-sm">
-                        {formatCurrency(pay.amount)}
+                      <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                        <div className="font-black text-slate-900 text-xs sm:text-sm">{formatCurrency(pay.amount)}</div>
+                        {pendingAmt > 0 && (
+                          <div className="text-[10px] font-bold text-amber-600">
+                            Conf: {formatCurrency(confirmedAmt)} · Pend: {formatCurrency(pendingAmt)}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-4">
-                        {isFullyAllocated ? (
+                      <td className="py-2.5 px-2.5 whitespace-nowrap">
+                        {confirmedAmt <= 0.005 ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                            <Clock className="w-3 h-3" />
+                            Pending Clear
+                          </span>
+                        ) : isFullyAllocated ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
                             Fully Allocated
                           </span>
                         ) : (
                           <div className="space-y-0.5">
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                              {unallocated >= pay.amount - 0.005 ? "Unallocated" : "Partially Allocated"}
+                              {unallocated >= confirmedAmt - 0.005 ? "Unallocated" : "Partial"}
                             </span>
                             <div className="text-[10px] font-bold text-emerald-700">
                               {formatCurrency(unallocated)} credit
@@ -344,22 +581,60 @@ export default function PaymentsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedPaymentForAlloc(pay);
-                            setShowAllocModal(true);
-                          }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold transition-colors border ${
-                            !isFullyAllocated
-                              ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
-                              : "bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200 font-semibold text-[11px]"
-                          }`}
-                        >
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>{!isFullyAllocated ? "Allocate" : "History"}</span>
-                        </button>
+                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center justify-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={confirmedAmt <= 0.005 && (pay.allocations || []).length === 0}
+                            onClick={() => {
+                              setSelectedPaymentForAlloc(pay);
+                              setShowAllocModal(true);
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold transition-colors border disabled:opacity-40 disabled:cursor-not-allowed ${
+                              !isFullyAllocated && confirmedAmt > 0
+                                ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                                : "bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200 font-semibold text-[11px]"
+                            }`}
+                          >
+                            <Layers className="w-3.5 h-3.5" />
+                            <span>{!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}</span>
+                          </button>
+
+                          {canApproveStatus && actionEntry && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStatusModalTarget({
+                                  payment: pay,
+                                  entryId: actionEntry.id,
+                                  mode: actionEntry.payment_mode,
+                                  amount: actionEntry.amount,
+                                  currentChequeStatus: actionEntry.cheque_status,
+                                  currentPaymentStatus: actionEntry.payment_status,
+                                  reference: actionEntry.cheque_number || actionEntry.transaction_reference,
+                                });
+                                setNextChequeStatus(
+                                  actionEntry.cheque_status === "received"
+                                    ? "deposited"
+                                    : actionEntry.cheque_status === "deposited"
+                                    ? "cleared"
+                                    : actionEntry.cheque_status || "cleared"
+                                );
+                                setNextPayStatus(
+                                  actionEntry.payment_status === "pending" ? "confirmed" : actionEntry.payment_status
+                                );
+                                setNextDepositDate(actionEntry.deposit_date || getTodayDateString());
+                                setStatusNote("");
+                              }}
+                              data-testid={`update-status-${pay.receipt_number}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors"
+                              title="Update Cheque / Verification Status"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              <span>Status</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -368,20 +643,126 @@ export default function PaymentsPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Mobile Card View */}
+        <div className="md:hidden divide-y divide-slate-100">
+          {filtered.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-400">
+              No payment receipts found.
+            </div>
+          ) : (
+            filtered.slice(0, 60).map((pay) => {
+              const confirmedAmt = getPaymentConfirmedAmount(pay);
+              const pendingAmt = getPaymentPendingAmount(pay);
+              const allocated = (pay.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+              const unallocated = Math.max(0, confirmedAmt - allocated);
+              const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
+              const entries = getNormalizedPaymentEntries(pay);
+              const actionEntry = entries.find((e) => e.payment_status === "pending" || e.payment_mode === "CHEQUE");
+
+              return (
+                <div key={pay.id} className="p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold text-emerald-700">{pay.receipt_number}</span>
+                      <span className="text-slate-400 mx-1.5">•</span>
+                      <span className="text-slate-500">{formatDate(pay.payment_date)}</span>
+                      <div className="font-bold text-slate-900 text-sm mt-0.5">{pay.customer_name}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-black text-slate-900 text-sm">{formatCurrency(pay.amount)}</div>
+                      {pendingAmt > 0 && (
+                        <div className="text-[10px] font-bold text-amber-600">
+                          Pending: {formatCurrency(pendingAmt)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {entries.map((ent) => (
+                      <span key={ent.id} className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                        {ent.payment_mode}
+                        {ent.provider ? ` · ${ent.provider}` : ""}
+                        {ent.cheque_status ? ` (${ent.cheque_status})` : ""}
+                        {entries.length > 1 ? ` · ${formatCurrency(ent.amount)}` : ""}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {confirmedAmt <= 0 ? "Pending Clear" : isFullyAllocated ? "Fully Allocated" : `${formatCurrency(unallocated)} credit`}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={confirmedAmt <= 0.005 && (pay.allocations || []).length === 0}
+                        onClick={() => {
+                          setSelectedPaymentForAlloc(pay);
+                          setShowAllocModal(true);
+                        }}
+                        className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 disabled:opacity-40"
+                      >
+                        {!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}
+                      </button>
+                      {canApproveStatus && actionEntry && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatusModalTarget({
+                              payment: pay,
+                              entryId: actionEntry.id,
+                              mode: actionEntry.payment_mode,
+                              amount: actionEntry.amount,
+                              currentChequeStatus: actionEntry.cheque_status,
+                              currentPaymentStatus: actionEntry.payment_status,
+                              reference: actionEntry.cheque_number || actionEntry.transaction_reference,
+                            });
+                            setNextChequeStatus(actionEntry.cheque_status || "cleared");
+                            setNextPayStatus("confirmed");
+                            setNextDepositDate(actionEntry.deposit_date || getTodayDateString());
+                            setStatusNote("");
+                          }}
+                          className="px-2.5 py-1 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                        >
+                          Status
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
 
-      {/* Record Payment Modal */}
+      {/* Record Multi-Mode Payment Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden p-6">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 text-base">Record Payment Receipt</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600">
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Record Payment Receipt</h3>
+                <p className="text-[11px] text-slate-500">
+                  Supports cash denominations, UPI, bank transfer, cards, cheque clearing &amp; split payments
+                </p>
+              </div>
+              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleRecordPayment} className="space-y-4 text-xs">
+            <form onSubmit={handleRecordPayment} className="flex flex-col flex-1 min-h-0">
+              <div className="overflow-y-auto p-4 sm:p-6 space-y-4 text-xs flex-1 min-h-0">
+              {formError && (
+                <div
+                  data-testid="payment-form-error"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-semibold flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
               {/* Dynamic Searchable Combobox for Customer */}
               <div className="relative space-y-1.5" ref={dropdownRef}>
                 <div className="flex items-center justify-between">
@@ -521,81 +902,262 @@ export default function PaymentsPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Receipt Header: Date & Target Receipt Amount */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Date *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Receipt Date *</label>
                   <input
                     type="date"
                     required
                     value={payDate}
                     onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
                   />
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">Payment Mode *</label>
-                    {isAdmin && (
+                    <label className="font-semibold text-slate-700">Total Receipt Amount (₹) *</label>
+                    {entriesTotalAmount > 0 && hasReceiptMismatch && (
                       <button
                         type="button"
-                        onClick={() => setShowModesModal(true)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-100 hover:bg-blue-200 px-2 py-0.5 rounded transition-colors"
-                        title="Admin: Configure Payment Channels & Banks"
+                        onClick={() => {
+                          setReceiptAmount(entriesTotalAmount.toFixed(2));
+                          setReceiptAmountManual(false);
+                        }}
+                        className="text-[10px] font-bold text-emerald-700 hover:underline"
                       >
-                        <Settings2 className="w-3 h-3" />
-                        <span>Manage</span>
+                        Match Sum ({formatCurrency(entriesTotalAmount)})
                       </button>
                     )}
                   </div>
-                  <select
-                    value={payMode}
-                    onChange={(e) => setPayMode(e.target.value as PaymentMode)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold"
-                  >
-                    {paymentModes.filter(m => m.isActive || m.code === payMode).map((m) => (
-                      <option key={m.id} value={m.code}>{m.label} ({m.code})</option>
-                    ))}
-                  </select>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    placeholder="Auto or enter expected total"
+                    value={receiptAmountManual ? receiptAmount : receiptAmount || (entriesTotalAmount > 0 ? entriesTotalAmount.toString() : "")}
+                    onChange={(e) => {
+                      setReceiptAmount(e.target.value);
+                      setReceiptAmountManual(e.target.value.trim() !== "");
+                      setFormError(null);
+                    }}
+                    data-testid="receipt-total-input"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-black text-emerald-700"
+                  />
                 </div>
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Amount Paid (₹) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="0.00"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-bold text-emerald-700"
-                />
+              {/* Payment Entries List */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                    Payment Entries ({draftEntries.length})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddDraftEntry}
+                    data-testid="add-payment-mode-btn"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Payment Mode</span>
+                  </button>
+                </div>
+
+                {draftEntries.map((entry, idx) => (
+                  <PaymentEntryCard
+                    key={entry.localId}
+                    index={idx}
+                    entry={entry}
+                    canRemove={draftEntries.length > 1}
+                    paymentModes={paymentModes}
+                    upiProviders={upiProviders}
+                    bankAccounts={bankAccounts}
+                    isAdmin={isAdmin}
+                    onChange={(updated) => handleUpdateDraftEntry(entry.localId, updated)}
+                    onRemove={() => handleRemoveDraftEntry(entry.localId)}
+                    onOpenManageModes={() => setShowModesModal(true)}
+                  />
+                ))}
+              </div>
+
+              {/* Live Receipt Breakdown & Total Verification Bar */}
+              <div
+                className={`p-3 rounded-xl border space-y-2 ${
+                  hasReceiptMismatch
+                    ? "bg-rose-50 border-rose-300"
+                    : "bg-emerald-50/70 border-emerald-200"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-800">Live Receipt Breakdown</span>
+                  <div className="flex flex-wrap items-center gap-3 font-bold">
+                    <span className="text-slate-700">
+                      Entries Sum: <strong data-testid="entries-sum-display">{formatCurrency(entriesTotalAmount)}</strong>
+                    </span>
+                    <span className="text-slate-700">
+                      Receipt Total: <strong>{formatCurrency(effectiveReceiptAmount)}</strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {draftEntries.map((d, idx) => {
+                    const amt = parseFloat(d.amount) || 0;
+                    const isPend =
+                      d.payment_mode === "CHEQUE"
+                        ? d.cheque_status !== "cleared" && d.cheque_status !== "bounced"
+                        : d.payment_status === "pending";
+                    return (
+                      <span
+                        key={d.localId}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                          isPend
+                            ? "bg-amber-50 border-amber-200 text-amber-800"
+                            : d.payment_status === "failed" || d.cheque_status === "bounced"
+                            ? "bg-rose-50 border-rose-200 text-rose-700"
+                            : "bg-white border-emerald-200 text-emerald-800"
+                        }`}
+                      >
+                        #{idx + 1} {d.payment_mode}
+                        {d.provider ? ` (${d.provider})` : ""}: {formatCurrency(amt)}
+                        {isPend ? " [Pending]" : ""}
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {hasReceiptMismatch && (
+                  <div data-testid="receipt-total-mismatch" className="text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Total of payment entries ({formatCurrency(entriesTotalAmount)}) must equal Receipt Total ({formatCurrency(effectiveReceiptAmount)}). Difference: {formatCurrency(Math.abs(totalsDiff))}.
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Reference / Transaction ID</label>
+                <label className="block font-semibold text-slate-700 mb-1">Receipt Notes (optional)</label>
                 <input
                   type="text"
-                  placeholder="e.g. UPI / SBI Ref No"
-                  value={refNo}
-                  onChange={(e) => setRefNo(e.target.value)}
+                  placeholder="Optional remarks for ledger / accountant..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200"
                 />
               </div>
+              </div>
 
-              <div className="pt-3 flex justify-end gap-2">
+              <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-end gap-2 shrink-0 text-xs">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-semibold"
+                  className="px-4 py-2 border border-slate-200 bg-white rounded-lg text-slate-600 hover:bg-slate-50 font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-sm"
+                  data-testid="save-payment-receipt-btn"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-sm inline-flex items-center justify-center gap-1.5"
                 >
-                  Save Receipt & Credit Ledger
+                  <Check className="w-4 h-4" />
+                  <span>Save Receipt &amp; Credit Ledger</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cheque / Pending Verification Status Modal */}
+      {statusModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Update Payment Status</h3>
+                <p className="text-[11px] text-slate-500">
+                  {statusModalTarget.payment.receipt_number} • {statusModalTarget.mode} • {formatCurrency(statusModalTarget.amount)}
+                </p>
+              </div>
+              <button onClick={() => setStatusModalTarget(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEntryStatusUpdate} className="space-y-3 text-xs">
+              {statusModalTarget.mode.toUpperCase() === "CHEQUE" ? (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Cheque Clearing Status</label>
+                    <select
+                      value={nextChequeStatus}
+                      onChange={(e) => setNextChequeStatus(e.target.value as ChequeStatus)}
+                      data-testid="modal-cheque-status-select"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+                    >
+                      <option value="received">Received (Not Deposited)</option>
+                      <option value="deposited">Deposited in Bank (In Clearing)</option>
+                      <option value="cleared">Cleared (Credit Bank &amp; Customer Ledger)</option>
+                      <option value="bounced">Bounced / Dishonored</option>
+                    </select>
+                  </div>
+                  {nextChequeStatus === "deposited" && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">Deposit Date</label>
+                      <input
+                        type="date"
+                        value={nextDepositDate}
+                        onChange={(e) => setNextDepositDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Verification Status</label>
+                  <select
+                    value={nextPayStatus}
+                    onChange={(e) => setNextPayStatus(e.target.value as PaymentEntryStatus)}
+                    data-testid="modal-payment-status-select"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+                  >
+                    <option value="confirmed">Confirmed (Credited)</option>
+                    <option value="pending">Pending Confirmation</option>
+                    <option value="failed">Failed</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Audit Note (optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Cleared via SBI Clearing batch #42"
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setStatusModalTarget(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="save-status-update-btn"
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                >
+                  Update &amp; Reconcile Ledger
                 </button>
               </div>
             </form>
@@ -620,7 +1182,11 @@ export default function PaymentsPage() {
       <PaymentModeManagerModal
         isOpen={showModesModal}
         onClose={() => setShowModesModal(false)}
-        onModeCreated={(m) => setPayMode(m.code as PaymentMode)}
+        onModeCreated={(m) => {
+          setDraftEntries((prev) =>
+            prev.length > 0 ? prev.map((e, i) => (i === 0 ? { ...e, payment_mode: m.code as PaymentMode } : e)) : prev
+          );
+        }}
       />
     </div>
   );

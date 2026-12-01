@@ -135,7 +135,94 @@ export interface Bill {
   created_at: string;
 }
 
-export type PaymentMode = 'CASH' | 'UPI' | 'CC UPI' | 'SBI' | 'BANK_TRANSFER' | 'CHEQUE' | 'OTHER';
+export type PaymentMode =
+  | 'CASH'
+  | 'UPI'
+  | 'BANK_TRANSFER'
+  | 'CREDIT_CARD'
+  | 'DEBIT_CARD'
+  | 'CHEQUE'
+  | 'NEFT'
+  | 'RTGS'
+  | 'IMPS'
+  | 'OTHER'
+  | 'CC UPI'
+  | 'SBI';
+
+export type CashDenominationValue = 500 | 200 | 100 | 50 | 20 | 10;
+
+export interface CashDenominationLine {
+  denomination: CashDenominationValue;
+  quantity: number;
+  subtotal: number;
+}
+
+export type PaymentEntryStatus = 'pending' | 'confirmed' | 'failed';
+
+export type ChequeStatus = 'received' | 'deposited' | 'cleared' | 'bounced';
+
+export type BankTransferType = 'NEFT' | 'RTGS' | 'IMPS' | 'OTHER';
+
+export type CardType = 'debit' | 'credit';
+
+export type CardNetwork = 'Visa' | 'Mastercard' | 'RuPay' | 'Other';
+
+export interface BusinessBankAccount {
+  id: string;
+  bank_name: string;
+  account_display_name: string;
+  account_number_masked: string;
+  account_type: 'current' | 'savings' | 'overdraft' | 'cc' | 'other';
+  ifsc_code?: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface UpiProviderOption {
+  id: string;
+  name: string;
+  isActive: boolean;
+  isSystem?: boolean;
+  created_at?: string;
+}
+
+export interface PaymentAttachmentMeta {
+  id: string;
+  payment_entry_id?: string;
+  file_name: string;
+  file_path: string; // Local data URL or storage path
+  mime_type?: string;
+  file_size_bytes?: number;
+  uploaded_at: string;
+}
+
+export interface PaymentEntry {
+  id: string;
+  receipt_id?: string;
+  payment_mode: PaymentMode;
+  amount: number;
+  payment_status: PaymentEntryStatus;
+  transaction_reference?: string;
+  receiving_account_id?: string;
+  receiving_account_label?: string;
+  bank_name?: string;
+  transfer_type?: BankTransferType;
+  provider?: string; // UPI Provider or Card POS Provider
+  upi_id?: string;
+  card_type?: CardType;
+  card_network?: CardNetwork;
+  cheque_number?: string;
+  cheque_date?: string;
+  deposit_date?: string;
+  cleared_at?: string;
+  cheque_status?: ChequeStatus;
+  payment_date: string; // YYYY-MM-DD or YYYY-MM-DDTHH:mm
+  denominations?: CashDenominationLine[];
+  coins_amount?: number;
+  attachments?: PaymentAttachmentMeta[];
+  notes?: string;
+}
 
 export interface PaymentAllocation {
   id: string;
@@ -166,6 +253,11 @@ export interface Payment {
   is_imported: boolean;
   allocations: PaymentAllocation[];
   created_at: string;
+  // Advanced Multi-Mode Receipt extensions (optional for legacy backward compatibility)
+  entries?: PaymentEntry[];
+  confirmed_amount?: number;
+  pending_amount?: number;
+  allocation_status?: 'unallocated' | 'partially_allocated' | 'fully_allocated' | 'pending_confirmation';
 }
 
 export type ReturnStatus = 'pending_review' | 'approved' | 'rejected' | 'voided';

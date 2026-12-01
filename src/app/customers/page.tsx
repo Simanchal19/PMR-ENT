@@ -10,6 +10,9 @@ import {
   getReturns,
   getCustomerUnallocatedPayments,
   getCustomerOutstandingBills,
+  getPaymentConfirmedAmount,
+  getPaymentPendingAmount,
+  getNormalizedPaymentEntries,
   reversePaymentAllocation,
   getStoredUserRole,
   getBusinessProfile,
@@ -284,16 +287,24 @@ export default function CustomersPage() {
     // 2. Payments (Credits)
     for (const p of customerPayments) {
       const receiptShort = p.receipt_number ? p.receipt_number.replace(/^RCP-2026-|^RCP-/, "") : "";
+      const confirmedCredit = getPaymentConfirmedAmount(p);
+      const pendingCredit = getPaymentPendingAmount(p);
+      const entries = getNormalizedPaymentEntries(p);
+      const modeSummary =
+        entries.length > 1
+          ? entries.map((e) => `${e.payment_mode}: ${formatCurrency(e.amount)}`).join(" + ")
+          : p.payment_mode;
+      const pendingSuffix = pendingCredit > 0 ? ` • Pending/Uncleared: ${formatCurrency(pendingCredit)}` : "";
       list.push({
         id: p.id,
         date: p.payment_date ? formatDate(p.payment_date) : formatDate(p.created_at),
         rawDate: p.payment_date || p.created_at || "",
         type: "PAYMENT",
         docNumber: receiptShort ? `Receipt #${receiptShort}` : `Receipt #${p.receipt_number}`,
-        category: p.payment_mode,
-        particulars: `Payment Received (${p.payment_mode})${p.reference_number ? ` • Ref: ${p.reference_number}` : ""}${p.notes ? ` • ${p.notes}` : ""}`,
+        category: entries.length > 1 ? "MULTI-MODE" : p.payment_mode,
+        particulars: `Payment Received (${modeSummary})${p.reference_number ? ` • Ref: ${p.reference_number}` : ""}${pendingSuffix}${p.notes ? ` • ${p.notes}` : ""}`,
         debit: 0,
-        credit: p.amount || 0,
+        credit: confirmedCredit,
         balance: 0
       });
     }
