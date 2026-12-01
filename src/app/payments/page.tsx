@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import PaymentAllocationModal from "@/components/payments/PaymentAllocationModal";
 import { PaymentModeManagerModal } from "@/components/admin/MasterCatalogModals";
+import BankAccountManagerModal from "@/components/payments/BankAccountManagerModal";
 import PaymentEntryCard, {
   DraftPaymentEntry,
   createDefaultDraftEntry,
@@ -78,6 +79,10 @@ export default function PaymentsPage() {
   const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
   const [upiProviders, setUpiProviders] = useState<UpiProviderOption[]>([]);
   const [showModesModal, setShowModesModal] = useState(false);
+  const [bankModalTarget, setBankModalTarget] = useState<{
+    entryLocalId: string;
+    editAccountId?: string;
+  } | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [canApproveStatus, setCanApproveStatus] = useState(false);
   const [customerParamHandled, setCustomerParamHandled] = useState(false);
@@ -978,6 +983,12 @@ export default function PaymentsPage() {
                     onChange={(updated) => handleUpdateDraftEntry(entry.localId, updated)}
                     onRemove={() => handleRemoveDraftEntry(entry.localId)}
                     onOpenManageModes={() => setShowModesModal(true)}
+                    onOpenManageBankAccounts={(accountId, editMode) =>
+                      setBankModalTarget({
+                        entryLocalId: entry.localId,
+                        editAccountId: editMode ? accountId : undefined,
+                      })
+                    }
                   />
                 ))}
               </div>
@@ -1186,6 +1197,29 @@ export default function PaymentsPage() {
           setDraftEntries((prev) =>
             prev.length > 0 ? prev.map((e, i) => (i === 0 ? { ...e, payment_mode: m.code as PaymentMode } : e)) : prev
           );
+        }}
+      />
+
+      {/* Owner/Admin Receiving Bank Account Add/Edit Modal */}
+      <BankAccountManagerModal
+        isOpen={!!bankModalTarget}
+        initialEditAccountId={bankModalTarget?.editAccountId}
+        onClose={() => setBankModalTarget(null)}
+        onAccountSaved={(acc) => {
+          loadData();
+          if (bankModalTarget?.entryLocalId) {
+            setDraftEntries((prev) =>
+              prev.map((e) =>
+                e.localId === bankModalTarget.entryLocalId
+                  ? {
+                      ...e,
+                      receiving_account_id: acc.id,
+                      bank_name: acc.bank_name,
+                    }
+                  : e
+              )
+            );
+          }
         }}
       />
     </div>

@@ -15,6 +15,7 @@ import {
   Trash2,
   AlertTriangle,
   Settings2,
+  Edit3,
 } from "lucide-react";
 import {
   BankTransferType,
@@ -280,6 +281,7 @@ interface PaymentEntryCardProps {
   onChange: (updated: DraftPaymentEntry) => void;
   onRemove: () => void;
   onOpenManageModes?: () => void;
+  onOpenManageBankAccounts?: (accountId?: string, editMode?: boolean) => void;
 }
 
 export default function PaymentEntryCard({
@@ -293,10 +295,68 @@ export default function PaymentEntryCard({
   onChange,
   onRemove,
   onOpenManageModes,
+  onOpenManageBankAccounts,
 }: PaymentEntryCardProps) {
   const mode = (entry.payment_mode || "CASH").toUpperCase().trim() as PaymentMode;
   const activeAccounts = bankAccounts.filter((b) => b.is_active || b.id === entry.receiving_account_id);
   const activeUpi = upiProviders.filter((u) => u.isActive || u.name === entry.provider);
+
+  const renderReceivingAccountField = (opts: {
+    label: string;
+    emptyOption: string;
+    testId: string;
+    syncBankName: boolean;
+  }) => (
+    <div>
+      <div className="flex items-center justify-between gap-2 mb-1">
+        <label className="block font-semibold text-slate-700">{opts.label}</label>
+        {isAdmin && onOpenManageBankAccounts && (
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onOpenManageBankAccounts("", false)}
+              data-testid={`add-bank-inline-${index}`}
+              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-1.5 py-0.5 rounded transition-colors"
+              title="Add new receiving bank account"
+            >
+              <Plus className="w-2.5 h-2.5" />
+              <span>Add</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenManageBankAccounts(entry.receiving_account_id || activeAccounts[0]?.id, true)}
+              data-testid={`edit-bank-inline-${index}`}
+              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-blue-700 hover:text-blue-900 bg-blue-100 hover:bg-blue-200 px-1.5 py-0.5 rounded transition-colors"
+              title="Edit receiving bank account"
+            >
+              <Edit3 className="w-2.5 h-2.5" />
+              <span>Edit</span>
+            </button>
+          </div>
+        )}
+      </div>
+      <select
+        value={entry.receiving_account_id}
+        onChange={(e) => {
+          const acct = bankAccounts.find((b) => b.id === e.target.value);
+          onChange({
+            ...entry,
+            receiving_account_id: e.target.value,
+            bank_name: opts.syncBankName ? acct?.bank_name || entry.bank_name : entry.bank_name,
+          });
+        }}
+        data-testid={opts.testId}
+        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+      >
+        <option value="">{opts.emptyOption}</option>
+        {activeAccounts.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.account_display_name} ({a.account_number_masked})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 
   const entryAmount = parseFloat(entry.amount) || 0;
   const denomTotal = mode === "CASH" ? getDraftCashDenominationTotal(entry) : 0;
@@ -621,31 +681,12 @@ export default function PaymentEntryCard({
               />
             </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Receiving Bank Account
-              </label>
-              <select
-                value={entry.receiving_account_id}
-                onChange={(e) => {
-                  const acct = bankAccounts.find((b) => b.id === e.target.value);
-                  onChange({
-                    ...entry,
-                    receiving_account_id: e.target.value,
-                    bank_name: acct?.bank_name || entry.bank_name,
-                  });
-                }}
-                data-testid={`upi-bank-account-${index}`}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
-              >
-                <option value="">-- Select Business Account --</option>
-                {activeAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.account_display_name} ({a.account_number_masked})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderReceivingAccountField({
+              label: "Receiving Bank Account",
+              emptyOption: "-- Select Business Account --",
+              testId: `upi-bank-account-${index}`,
+              syncBankName: true,
+            })}
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
@@ -726,31 +767,12 @@ export default function PaymentEntryCard({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Receiving Bank Account
-              </label>
-              <select
-                value={entry.receiving_account_id}
-                onChange={(e) => {
-                  const acct = bankAccounts.find((b) => b.id === e.target.value);
-                  onChange({
-                    ...entry,
-                    receiving_account_id: e.target.value,
-                    bank_name: acct?.bank_name || entry.bank_name,
-                  });
-                }}
-                data-testid={`bank-account-${index}`}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
-              >
-                <option value="">-- Select Business Bank Account --</option>
-                {activeAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.account_display_name} ({a.account_number_masked})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderReceivingAccountField({
+              label: "Receiving Bank Account",
+              emptyOption: "-- Select Business Bank Account --",
+              testId: `bank-account-${index}`,
+              syncBankName: true,
+            })}
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Bank Name</label>
@@ -984,21 +1006,12 @@ export default function PaymentEntryCard({
               />
             </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 mb-1">Deposit To Account</label>
-              <select
-                value={entry.receiving_account_id}
-                onChange={(e) => onChange({ ...entry, receiving_account_id: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
-              >
-                <option value="">-- Optional Business Account --</option>
-                {activeAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.account_display_name} ({a.account_number_masked})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderReceivingAccountField({
+              label: "Deposit To Account",
+              emptyOption: "-- Optional Business Account --",
+              testId: `cheque-bank-account-${index}`,
+              syncBankName: false,
+            })}
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Cheque Status</label>
