@@ -633,8 +633,8 @@ export default function PaymentsPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center justify-center gap-1.5">
+                      <td className="py-2.5 px-2 text-center">
+                        <div className="flex flex-wrap items-center justify-center gap-1">
                           <button
                             type="button"
                             disabled={confirmedAmt <= 0.005 && (pay.allocations || []).length === 0}
@@ -642,13 +642,13 @@ export default function PaymentsPage() {
                               setSelectedPaymentForAlloc(pay);
                               setShowAllocModal(true);
                             }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold transition-colors border disabled:opacity-40 disabled:cursor-not-allowed ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold transition-colors border disabled:opacity-40 disabled:cursor-not-allowed ${
                               !isFullyAllocated && confirmedAmt > 0
                                 ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
                                 : "bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200 font-semibold text-[11px]"
                             }`}
                           >
-                            <Layers className="w-3.5 h-3.5" />
+                            <Layers className="w-3 h-3" />
                             <span>{!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}</span>
                           </button>
 
