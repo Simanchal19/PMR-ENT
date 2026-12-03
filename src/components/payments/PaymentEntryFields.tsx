@@ -353,7 +353,7 @@ export default function PaymentEntryCard({
     syncBankName: boolean;
   }) => (
     <div>
-      <div className="flex items-center justify-between gap-2 mb-1">
+      <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px]">
         <label className="block font-semibold text-slate-700">{opts.label}</label>
         {isAdmin && onOpenManageBankAccounts && (
           <div className="inline-flex items-center gap-1">
@@ -391,7 +391,7 @@ export default function PaymentEntryCard({
           });
         }}
         data-testid={opts.testId}
-        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+        className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs"
       >
         <option value="">{opts.emptyOption}</option>
         {activeAccounts.map((a) => (
@@ -474,7 +474,7 @@ export default function PaymentEntryCard({
   return (
     <div
       data-testid={`payment-entry-${index}`}
-      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3"
+      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:p-3.5 space-y-2.5"
     >
       {/* Entry Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
@@ -523,14 +523,14 @@ export default function PaymentEntryCard({
       {/* Mode & Amount Primary Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-            Payment Mode <span className="text-rose-500">*</span>
+          <label className="flex items-center min-h-[20px] text-[11px] font-semibold text-slate-700 mb-1">
+            Payment Mode <span className="text-rose-500 ml-0.5">*</span>
           </label>
           <select
             value={mode}
             onChange={(e) => handleModeChange(e.target.value)}
             data-testid={`entry-mode-${index}`}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
           >
             {paymentModes
               .filter((m) => m.isActive || m.code === mode)
@@ -543,7 +543,7 @@ export default function PaymentEntryCard({
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between min-h-[20px] mb-1">
             <label className="text-[11px] font-semibold text-slate-700">
               {mode === "CASH" ? "Cash Amount (₹)" : "Entry Amount (₹)"} <span className="text-rose-500">*</span>
             </label>
@@ -566,7 +566,7 @@ export default function PaymentEntryCard({
             value={entry.amount}
             onChange={(e) => onChange({ ...entry, amount: e.target.value })}
             data-testid={`entry-amount-${index}`}
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-extrabold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+            className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-sm font-extrabold text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
           />
         </div>
       </div>
@@ -1002,8 +1002,8 @@ export default function PaymentEntryCard({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Cheque Number <span className="text-rose-500">*</span>
+              <label className="flex items-center min-h-[20px] font-semibold text-slate-700 mb-1">
+                Cheque Number <span className="text-rose-500 ml-0.5">*</span>
               </label>
               <input
                 type="text"
@@ -1013,13 +1013,13 @@ export default function PaymentEntryCard({
                   onChange({ ...entry, cheque_number: e.target.value, transaction_reference: e.target.value })
                 }
                 data-testid={`cheque-number-${index}`}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold"
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-mono font-bold"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Cheque Issuing Bank Name <span className="text-rose-500">*</span>
+              <label className="flex items-center min-h-[20px] font-semibold text-slate-700 mb-1">
+                Cheque Issuing Bank Name <span className="text-rose-500 ml-0.5">*</span>
               </label>
               <input
                 type="text"
@@ -1027,27 +1027,27 @@ export default function PaymentEntryCard({
                 value={entry.bank_name}
                 onChange={(e) => onChange({ ...entry, bank_name: e.target.value })}
                 data-testid={`cheque-bank-${index}`}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Cheque Date</label>
+              <label className="flex items-center min-h-[20px] font-semibold text-slate-700 mb-1">Cheque Date</label>
               <input
                 type="date"
                 value={entry.cheque_date}
                 onChange={(e) => onChange({ ...entry, cheque_date: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
               />
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Deposit Date (optional)</label>
+              <label className="flex items-center min-h-[20px] font-semibold text-slate-700 mb-1">Deposit Date (optional)</label>
               <input
                 type="date"
                 value={entry.deposit_date}
                 onChange={(e) => onChange({ ...entry, deposit_date: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white"
               />
             </div>
 
@@ -1059,7 +1059,7 @@ export default function PaymentEntryCard({
             })}
 
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Cheque Status</label>
+              <label className="flex items-center min-h-[20px] font-semibold text-slate-700 mb-1">Cheque Status</label>
               <select
                 value={entry.cheque_status}
                 onChange={(e) => {
@@ -1071,7 +1071,7 @@ export default function PaymentEntryCard({
                   });
                 }}
                 data-testid={`cheque-status-${index}`}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-bold"
               >
                 <option value="received">Received (Pending Clear)</option>
                 <option value="deposited">Deposited (In Clearing)</option>

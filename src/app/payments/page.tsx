@@ -808,13 +808,13 @@ export default function PaymentsPage() {
         </div>
       </div>
 
-      {/* Record Multi-Mode Payment Modal */}
+      {/* Record / Edit Multi-Mode Payment Modal */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
-            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
+          <div className="bg-white rounded-2xl max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[93vh]">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/80 shrink-0">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">
+                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
                   {editingPayment ? `Edit Payment Receipt · ${editingPayment.receipt_number}` : "Record Payment Receipt"}
                 </h3>
                 <p className="text-[11px] text-slate-500">
@@ -829,317 +829,319 @@ export default function PaymentsPage() {
                   setShowAddModal(false);
                   setEditingPayment(null);
                 }}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleRecordPayment} className="flex flex-col flex-1 min-h-0">
-              <div className="overflow-y-auto p-4 sm:p-6 space-y-4 text-xs flex-1 min-h-0">
-              {formError && (
-                <div
-                  data-testid="payment-form-error"
-                  className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-semibold flex items-start gap-2"
-                >
-                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{formError}</span>
-                </div>
-              )}
-              {/* Dynamic Searchable Combobox for Customer */}
-              <div className="relative space-y-1.5" ref={dropdownRef}>
-                <div className="flex items-center justify-between">
-                  <label className="block font-semibold text-slate-700">
-                    Customer / Party <span className="text-rose-500">*</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleSelectUnknownCustomer}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition-colors"
+              <div className="overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs flex-1 min-h-0">
+                {formError && (
+                  <div
+                    data-testid="payment-form-error"
+                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-semibold flex items-start gap-2"
                   >
-                    <Zap className="w-3 h-3 text-amber-500" />
-                    <span>Quick: Retail (UNKNOWN)</span>
-                  </button>
-                </div>
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{formError}</span>
+                  </div>
+                )}
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={customerSearch}
-                    onFocus={() => setIsDropdownOpen(true)}
-                    onChange={(e) => {
-                      setCustomerSearch(e.target.value);
-                      setSelectedCustomerId("");
-                      setIsDropdownOpen(true);
-                    }}
-                    placeholder="Type party name (e.g. type 'S' for Sahu, Shree...)"
-                    className={`w-full pl-8 pr-8 py-2 text-xs rounded-lg border font-semibold bg-white transition-all focus:outline-none focus:ring-2 ${
-                      selectedCustomerId 
-                        ? "border-emerald-400 ring-2 ring-emerald-500/20 text-slate-900" 
-                        : "border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 text-slate-800"
-                    }`}
-                  />
-
-                  {customerSearch ? (
-                    <button
-                      type="button"
-                      onClick={handleClearCustomer}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
-                      title="Clear customer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  )}
-                </div>
-
-                {/* Autocomplete Dropdown */}
-                {isDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white rounded-xl border border-slate-200 shadow-2xl max-h-52 overflow-y-auto divide-y divide-slate-100">
-                    <div className="p-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 flex items-center justify-between border-b border-slate-200 sticky top-0">
-                      <span>Matching Customers ({matchingCustomers.length})</span>
-                      <span className="text-[10px] text-slate-400">Click to select</span>
-                    </div>
-
-                    {/* Quick Add Party if not exists */}
-                    {customerSearch.trim() && !customers.some(c => c.name.toLowerCase() === customerSearch.trim().toLowerCase()) && (
-                      <div className="p-2 bg-blue-50/80 border-b border-blue-100 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-blue-900 font-medium truncate">
-                          Party not found: <strong className="font-bold">&quot;{customerSearch.trim().toUpperCase()}&quot;</strong>
-                        </span>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* LEFT PANEL: Customer, Receipt Summary & Breakdown */}
+                  <div className="lg:col-span-4 space-y-3">
+                    {/* Searchable Combobox for Customer */}
+                    <div className="relative p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2" ref={dropdownRef}>
+                      <div className="flex items-center justify-between gap-2 min-h-[20px]">
+                        <label className="font-semibold text-slate-700">
+                          Customer / Party <span className="text-rose-500">*</span>
+                        </label>
                         <button
                           type="button"
-                          onClick={() => handleCreateNewParty(customerSearch)}
-                          className="shrink-0 px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold shadow-xs transition-colors"
+                          onClick={handleSelectUnknownCustomer}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition-colors"
                         >
-                          + Add New Party
+                          <Zap className="w-3 h-3 text-amber-500" />
+                          <span>Quick: Retail</span>
                         </button>
                       </div>
-                    )}
 
-                    {matchingCustomers.length > 0 ? (
-                      matchingCustomers.map((c) => {
-                        const isMatchPrefix = customerSearch.trim() && c.name.toLowerCase().startsWith(customerSearch.trim().toLowerCase());
-                        return (
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          required
+                          value={customerSearch}
+                          onFocus={() => setIsDropdownOpen(true)}
+                          onChange={(e) => {
+                            setCustomerSearch(e.target.value);
+                            setSelectedCustomerId("");
+                            setIsDropdownOpen(true);
+                          }}
+                          placeholder="Type party name (e.g. type 'S' for Sahu, Shree...)"
+                          className={`w-full h-9 pl-8 pr-8 text-xs rounded-lg border font-semibold bg-white transition-all focus:outline-none focus:ring-2 ${
+                            selectedCustomerId
+                              ? "border-emerald-400 ring-1 ring-emerald-500/20 text-slate-900"
+                              : "border-slate-300 focus:border-emerald-500 focus:ring-emerald-500/20 text-slate-800"
+                          }`}
+                        />
+
+                        {customerSearch ? (
                           <button
                             type="button"
-                            key={c.id}
-                            onClick={() => handleSelectCustomer(c)}
-                            className={`w-full text-left p-2 hover:bg-emerald-50/80 transition-colors flex items-center justify-between text-xs ${
-                              selectedCustomerId === c.id ? "bg-emerald-50 font-bold" : ""
-                            }`}
+                            onClick={handleClearCustomer}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
+                            title="Clear customer"
                           >
-                            <div>
-                              <div className="font-bold text-slate-900">
-                                <span className={isMatchPrefix ? "text-emerald-700 underline underline-offset-2" : ""}>
-                                  {c.name}
-                                </span>
-                              </div>
-                              <div className="text-[10px] text-slate-400 mt-0.5">
-                                {c.phone && <span>📞 {c.phone}</span>}
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0 ml-2">
-                              <span className={`text-[10px] font-semibold ${c.current_balance > 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                                Due: {formatCurrency(c.current_balance)}
-                              </span>
-                            </div>
+                            <X className="w-3.5 h-3.5" />
                           </button>
-                        );
-                      })
-                    ) : customerSearch.trim() ? (
-                      <div className="p-3 text-center text-xs text-slate-500">
-                        <p>No customer found matching &quot;<strong>{customerSearch}</strong>&quot;.</p>
-                        <button
-                          type="button"
-                          onClick={() => handleCreateNewParty(customerSearch)}
-                          className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[11px] font-bold shadow-xs transition-colors"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Create &quot;{customerSearch.trim().toUpperCase()}&quot;</span>
-                        </button>
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                        )}
                       </div>
-                    ) : (
-                      <div className="p-3 text-center text-xs text-slate-400">
-                        <p className="font-semibold text-slate-600">No customer accounts yet.</p>
-                        <p className="mt-0.5 text-[10px]">Type name to create on the fly, or click &quot;Quick: Retail (UNKNOWN)&quot;.</p>
-                      </div>
-                    )}
-                  </div>
-                )}
 
-                {/* Selected Confirmation Details Card */}
-                {selectedCustomer && (
-                  <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between mt-1">
-                    <div className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="font-bold text-emerald-950">{selectedCustomer.name}</span>
+                      {/* Autocomplete Dropdown */}
+                      {isDropdownOpen && (
+                        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-white rounded-xl border border-slate-200 shadow-2xl max-h-52 overflow-y-auto divide-y divide-slate-100">
+                          <div className="p-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 flex items-center justify-between border-b border-slate-200 sticky top-0">
+                            <span>Matching Customers ({matchingCustomers.length})</span>
+                            <span className="text-[10px] text-slate-400">Click to select</span>
+                          </div>
+
+                          {customerSearch.trim() && !customers.some(c => c.name.toLowerCase() === customerSearch.trim().toLowerCase()) && (
+                            <div className="p-2 bg-blue-50/80 border-b border-blue-100 flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-blue-900 font-medium truncate">
+                                New party: <strong className="font-bold">&quot;{customerSearch.trim().toUpperCase()}&quot;</strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCreateNewParty(customerSearch)}
+                                className="shrink-0 px-2 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold shadow-xs transition-colors"
+                              >
+                                + Add New Party
+                              </button>
+                            </div>
+                          )}
+
+                          {matchingCustomers.length > 0 ? (
+                            matchingCustomers.map((c) => {
+                              const isMatchPrefix = customerSearch.trim() && c.name.toLowerCase().startsWith(customerSearch.trim().toLowerCase());
+                              return (
+                                <button
+                                  type="button"
+                                  key={c.id}
+                                  onClick={() => handleSelectCustomer(c)}
+                                  className={`w-full text-left p-2 hover:bg-emerald-50/80 transition-colors flex items-center justify-between text-xs ${
+                                    selectedCustomerId === c.id ? "bg-emerald-50 font-bold" : ""
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="font-bold text-slate-900">
+                                      <span className={isMatchPrefix ? "text-emerald-700 underline underline-offset-2" : ""}>
+                                        {c.name}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10px] text-slate-400 mt-0.5">
+                                      {c.phone && <span>📞 {c.phone}</span>}
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0 ml-2">
+                                    <span className={`text-[10px] font-semibold ${c.current_balance > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                                      Due: {formatCurrency(c.current_balance)}
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          ) : customerSearch.trim() ? (
+                            <div className="p-3 text-center text-xs text-slate-500">
+                              <p>No customer found matching &quot;<strong>{customerSearch}</strong>&quot;.</p>
+                              <button
+                                type="button"
+                                onClick={() => handleCreateNewParty(customerSearch)}
+                                className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[11px] font-bold shadow-xs transition-colors"
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>Create &quot;{customerSearch.trim().toUpperCase()}&quot;</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="p-3 text-center text-xs text-slate-400">
+                              <p className="font-semibold text-slate-600">No customer accounts yet.</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {selectedCustomer && (
+                        <div className="flex items-center justify-between px-2 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-[11px]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>Verified Party</span>
+                          </span>
+                          <span className={`font-bold ${selectedCustomer.current_balance > 0 ? "text-rose-600" : "text-emerald-700"}`}>
+                            Bal: {formatCurrency(selectedCustomer.current_balance)}
+                          </span>
+                        </div>
+                      )}
                     </div>
-                    <span className="font-bold text-emerald-800 text-[11px]">
-                      Pending Due: {formatCurrency(selectedCustomer.current_balance)}
-                    </span>
-                  </div>
-                )}
-              </div>
 
-              {/* Receipt Header: Date & Target Receipt Amount */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Receipt Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={payDate}
-                    onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
-                  />
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-semibold text-slate-700">Total Receipt Amount (₹) *</label>
-                    {entriesTotalAmount > 0 && hasReceiptMismatch && (
+                    {/* Receipt Date & Total Amount */}
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1 min-h-[18px]">
+                          Receipt Date <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={payDate}
+                          onChange={(e) => setPayDate(e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1 min-h-[18px]">
+                          <label className="font-semibold text-slate-700">
+                            Total Receipt (₹) <span className="text-rose-500">*</span>
+                          </label>
+                          {entriesTotalAmount > 0 && hasReceiptMismatch && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReceiptAmount(entriesTotalAmount.toFixed(2));
+                                setReceiptAmountManual(false);
+                              }}
+                              className="text-[10px] font-bold text-emerald-700 hover:underline"
+                            >
+                              Match {formatCurrency(entriesTotalAmount)}
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          required
+                          placeholder="0.00"
+                          value={receiptAmountManual ? receiptAmount : receiptAmount || (entriesTotalAmount > 0 ? entriesTotalAmount.toString() : "")}
+                          onChange={(e) => {
+                            setReceiptAmount(e.target.value);
+                            setReceiptAmountManual(e.target.value.trim() !== "");
+                            setFormError(null);
+                          }}
+                          data-testid="receipt-total-input"
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-sm font-black text-emerald-700"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Receipt Breakdown Card */}
+                    <div
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        hasReceiptMismatch
+                          ? "bg-rose-50 border-rose-300"
+                          : "bg-emerald-50/70 border-emerald-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-800">
+                        <span>Live Receipt Breakdown</span>
+                        <span className="text-emerald-700" data-testid="entries-sum-display">
+                          {formatCurrency(entriesTotalAmount)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1">
+                        {draftEntries.map((d, idx) => {
+                          const amt = parseFloat(d.amount) || 0;
+                          const isPend =
+                            d.payment_mode === "CHEQUE"
+                              ? d.cheque_status !== "cleared" && d.cheque_status !== "bounced"
+                              : d.payment_status === "pending";
+                          return (
+                            <span
+                              key={d.localId}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                isPend
+                                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                                  : d.payment_status === "failed" || d.cheque_status === "bounced"
+                                  ? "bg-rose-50 border-rose-200 text-rose-700"
+                                  : "bg-white border-emerald-200 text-emerald-800"
+                              }`}
+                            >
+                              #{idx + 1} {d.payment_mode}: {formatCurrency(amt)}
+                              {isPend ? " [Pending]" : ""}
+                            </span>
+                          );
+                        })}
+                      </div>
+
+                      {hasReceiptMismatch && (
+                        <div data-testid="receipt-total-mismatch" className="text-[11px] font-bold text-rose-700 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Total of payment entries ({formatCurrency(entriesTotalAmount)}) must equal Receipt Total ({formatCurrency(effectiveReceiptAmount)}). Difference: {formatCurrency(Math.abs(totalsDiff))}.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Receipt Notes */}
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <label className="block font-semibold text-slate-700 mb-1">Receipt Notes (optional)</label>
+                      <input
+                        type="text"
+                        placeholder="Optional remarks for ledger / accountant..."
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* RIGHT PANEL: Payment Entries */}
+                  <div className="lg:col-span-8 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <div className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                        Payment Entries ({draftEntries.length})
+                      </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setReceiptAmount(entriesTotalAmount.toFixed(2));
-                          setReceiptAmountManual(false);
-                        }}
-                        className="text-[10px] font-bold text-emerald-700 hover:underline"
+                        onClick={handleAddDraftEntry}
+                        data-testid="add-payment-mode-btn"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs transition-colors"
                       >
-                        Match Sum ({formatCurrency(entriesTotalAmount)})
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Payment Mode</span>
                       </button>
-                    )}
-                  </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    placeholder="Auto or enter expected total"
-                    value={receiptAmountManual ? receiptAmount : receiptAmount || (entriesTotalAmount > 0 ? entriesTotalAmount.toString() : "")}
-                    onChange={(e) => {
-                      setReceiptAmount(e.target.value);
-                      setReceiptAmountManual(e.target.value.trim() !== "");
-                      setFormError(null);
-                    }}
-                    data-testid="receipt-total-input"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-black text-emerald-700"
-                  />
-                </div>
-              </div>
+                    </div>
 
-              {/* Payment Entries List */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
-                    Payment Entries ({draftEntries.length})
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleAddDraftEntry}
-                    data-testid="add-payment-mode-btn"
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Payment Mode</span>
-                  </button>
-                </div>
-
-                {draftEntries.map((entry, idx) => (
-                  <PaymentEntryCard
-                    key={entry.localId}
-                    index={idx}
-                    entry={entry}
-                    canRemove={draftEntries.length > 1}
-                    paymentModes={paymentModes}
-                    upiProviders={upiProviders}
-                    bankAccounts={bankAccounts}
-                    isAdmin={isAdmin}
-                    onChange={(updated) => handleUpdateDraftEntry(entry.localId, updated)}
-                    onRemove={() => handleRemoveDraftEntry(entry.localId)}
-                    onOpenManageModes={() => setShowModesModal(true)}
-                    onOpenManageBankAccounts={(accountId, editMode) =>
-                      setBankModalTarget({
-                        entryLocalId: entry.localId,
-                        editAccountId: editMode ? accountId : undefined,
-                      })
-                    }
-                  />
-                ))}
-              </div>
-
-              {/* Live Receipt Breakdown & Total Verification Bar */}
-              <div
-                className={`p-3 rounded-xl border space-y-2 ${
-                  hasReceiptMismatch
-                    ? "bg-rose-50 border-rose-300"
-                    : "bg-emerald-50/70 border-emerald-200"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-slate-800">Live Receipt Breakdown</span>
-                  <div className="flex flex-wrap items-center gap-3 font-bold">
-                    <span className="text-slate-700">
-                      Entries Sum: <strong data-testid="entries-sum-display">{formatCurrency(entriesTotalAmount)}</strong>
-                    </span>
-                    <span className="text-slate-700">
-                      Receipt Total: <strong>{formatCurrency(effectiveReceiptAmount)}</strong>
-                    </span>
+                    {draftEntries.map((entry, idx) => (
+                      <PaymentEntryCard
+                        key={entry.localId}
+                        index={idx}
+                        entry={entry}
+                        canRemove={draftEntries.length > 1}
+                        paymentModes={paymentModes}
+                        upiProviders={upiProviders}
+                        bankAccounts={bankAccounts}
+                        isAdmin={isAdmin}
+                        onChange={(updated) => handleUpdateDraftEntry(entry.localId, updated)}
+                        onRemove={() => handleRemoveDraftEntry(entry.localId)}
+                        onOpenManageModes={() => setShowModesModal(true)}
+                        onOpenManageBankAccounts={(accountId, editMode) =>
+                          setBankModalTarget({
+                            entryLocalId: entry.localId,
+                            editAccountId: editMode ? accountId : undefined,
+                          })
+                        }
+                      />
+                    ))}
                   </div>
                 </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {draftEntries.map((d, idx) => {
-                    const amt = parseFloat(d.amount) || 0;
-                    const isPend =
-                      d.payment_mode === "CHEQUE"
-                        ? d.cheque_status !== "cleared" && d.cheque_status !== "bounced"
-                        : d.payment_status === "pending";
-                    return (
-                      <span
-                        key={d.localId}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                          isPend
-                            ? "bg-amber-50 border-amber-200 text-amber-800"
-                            : d.payment_status === "failed" || d.cheque_status === "bounced"
-                            ? "bg-rose-50 border-rose-200 text-rose-700"
-                            : "bg-white border-emerald-200 text-emerald-800"
-                        }`}
-                      >
-                        #{idx + 1} {d.payment_mode}
-                        {d.provider ? ` (${d.provider})` : ""}: {formatCurrency(amt)}
-                        {isPend ? " [Pending]" : ""}
-                      </span>
-                    );
-                  })}
-                </div>
-
-                {hasReceiptMismatch && (
-                  <div data-testid="receipt-total-mismatch" className="text-[11px] font-bold text-rose-700 flex items-center gap-1.5">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Total of payment entries ({formatCurrency(entriesTotalAmount)}) must equal Receipt Total ({formatCurrency(effectiveReceiptAmount)}). Difference: {formatCurrency(Math.abs(totalsDiff))}.
-                    </span>
-                  </div>
-                )}
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Receipt Notes (optional)</label>
-                <input
-                  type="text"
-                  placeholder="Optional remarks for ledger / accountant..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                />
-              </div>
-              </div>
-
-              <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-end gap-2 shrink-0 text-xs">
+              <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-end gap-2 shrink-0 text-xs">
                 <button
                   type="button"
                   onClick={() => {
