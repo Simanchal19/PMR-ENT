@@ -521,7 +521,7 @@ export default function CollectionsReportPage() {
                             {denom && <div className="text-[10px] text-slate-500">Notes: {denom}</div>}
                           </div>
                         )}
-                        {canManageStatus && (r.is_pending || r.payment_mode.toUpperCase() === "CHEQUE") && (
+                        {canManageStatus && r.is_pending && (
                           <button
                             type="button"
                             onClick={() => {
@@ -600,7 +600,7 @@ export default function CollectionsReportPage() {
                             <td className="py-2.5 px-4 whitespace-nowrap">
                               <div className="flex items-center gap-2">
                                 {getStatusBadge(r)}
-                                {canManageStatus && (r.is_pending || r.payment_mode.toUpperCase() === "CHEQUE") && (
+                                {canManageStatus && r.is_pending && (
                                   <button
                                     type="button"
                                     onClick={() => {

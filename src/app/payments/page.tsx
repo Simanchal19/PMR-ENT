@@ -12,6 +12,7 @@ import {
   getPaymentConfirmedAmount,
   getPaymentPendingAmount,
   getNormalizedPaymentEntries,
+  isPaymentEntryPending,
   getDetailedCollectionChannel,
   updatePaymentEntryStatus,
   getStoredUserRole
@@ -512,7 +513,7 @@ export default function PaymentsPage() {
                   const unallocated = Math.max(0, confirmedAmt - allocated);
                   const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
                   const entries = getNormalizedPaymentEntries(pay);
-                  const actionEntry = entries.find((e) => e.payment_status === "pending" || e.payment_mode === "CHEQUE");
+                  const actionEntry = entries.find((e) => isPaymentEntryPending(e));
 
                   return (
                     <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
@@ -663,7 +664,7 @@ export default function PaymentsPage() {
               const unallocated = Math.max(0, confirmedAmt - allocated);
               const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
               const entries = getNormalizedPaymentEntries(pay);
-              const actionEntry = entries.find((e) => e.payment_status === "pending" || e.payment_mode === "CHEQUE");
+              const actionEntry = entries.find((e) => isPaymentEntryPending(e));
 
               return (
                 <div key={pay.id} className="p-3.5 space-y-2 text-xs">
