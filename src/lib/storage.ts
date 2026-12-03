@@ -2321,18 +2321,18 @@ export const INITIAL_HARDWARE_ITEMS: HardwareItem[] = [
 ];
 
 export const INITIAL_PAYMENT_MODES: PaymentModeOption[] = [
-  { id: "pm-1", code: "CASH", label: "Cash Payment (Denomination)", isActive: true, isSystem: true },
-  { id: "pm-2", code: "UPI", label: "UPI (PhonePe / GPay / Paytm)", isActive: true, isSystem: true },
-  { id: "pm-5", code: "BANK_TRANSFER", label: "Bank Transfer", isActive: true, isSystem: true },
-  { id: "pm-7", code: "CREDIT_CARD", label: "Credit Card (POS)", isActive: true, isSystem: true },
-  { id: "pm-8", code: "DEBIT_CARD", label: "Debit Card (POS)", isActive: true, isSystem: true },
+  { id: "pm-1", code: "CASH", label: "Cash Payment", isActive: true, isSystem: true },
+  { id: "pm-2", code: "UPI", label: "UPI (PhonePe / GooglePay / QR)", isActive: true, isSystem: true },
+  { id: "pm-5", code: "BANK_TRANSFER", label: "Bank Transfer (NEFT / RTGS)", isActive: true, isSystem: true },
   { id: "pm-6", code: "CHEQUE", label: "Cheque Clearing", isActive: true, isSystem: true },
-  { id: "pm-9", code: "NEFT", label: "NEFT Transfer", isActive: true, isSystem: true },
-  { id: "pm-10", code: "RTGS", label: "RTGS Transfer", isActive: true, isSystem: true },
-  { id: "pm-11", code: "IMPS", label: "IMPS Transfer", isActive: true, isSystem: true },
-  { id: "pm-12", code: "OTHER", label: "Other Payment Mode", isActive: true, isSystem: true },
-  { id: "pm-3", code: "CC UPI", label: "Legacy Credit Card UPI", isActive: true, isSystem: false },
-  { id: "pm-4", code: "SBI", label: "Legacy SBI Current Account", isActive: true, isSystem: false },
+  { id: "pm-7", code: "CREDIT_CARD", label: "Credit Card (POS)", isActive: false, isSystem: true },
+  { id: "pm-8", code: "DEBIT_CARD", label: "Debit Card (POS)", isActive: false, isSystem: true },
+  { id: "pm-9", code: "NEFT", label: "NEFT Transfer", isActive: false, isSystem: true },
+  { id: "pm-10", code: "RTGS", label: "RTGS Transfer", isActive: false, isSystem: true },
+  { id: "pm-11", code: "IMPS", label: "IMPS Transfer", isActive: false, isSystem: true },
+  { id: "pm-12", code: "OTHER", label: "Other Payment Mode", isActive: false, isSystem: true },
+  { id: "pm-3", code: "CC UPI", label: "Credit Card UPI", isActive: false, isSystem: false },
+  { id: "pm-4", code: "SBI", label: "SBI Current Account", isActive: false, isSystem: false },
 ];
 
 export const INITIAL_BANK_ACCOUNTS: BusinessBankAccount[] = [
@@ -2761,25 +2761,59 @@ export function deleteHardwareItem(
 
 /* ---------------- PAYMENT MODES CRUD ---------------- */
 
+const CORE_PAYMENT_MODE_ORDER = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] as const;
+const PAYMENT_MODES_4CORE_MIGRATION_KEY = "tpm_payment_modes_4core_v1";
+
 export function getPaymentModes(): PaymentModeOption[] {
   if (!isClient()) return INITIAL_PAYMENT_MODES;
   const raw = localStorage.getItem(STORAGE_KEYS.PAYMENT_MODES);
   if (!raw) {
     localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(INITIAL_PAYMENT_MODES));
+    localStorage.setItem(PAYMENT_MODES_4CORE_MIGRATION_KEY, "done");
     return INITIAL_PAYMENT_MODES;
   }
   try {
     const parsed = JSON.parse(raw) as PaymentModeOption[];
     if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_PAYMENT_MODES;
-    // Non-destructively ensure all 10 standard modes exist in stored list
+
+    // Ensure all preset records exist in stored list for legacy compatibility
     const existingCodes = new Set(parsed.map((m) => (m.code || "").toUpperCase().trim()));
-    const missingSystem = INITIAL_PAYMENT_MODES.filter((m) => !existingCodes.has(m.code));
-    if (missingSystem.length > 0) {
-      const merged = [...parsed, ...missingSystem];
-      localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(merged));
-      return merged;
+    const missingPresets = INITIAL_PAYMENT_MODES.filter((m) => !existingCodes.has(m.code));
+    let merged = missingPresets.length > 0 ? [...parsed, ...missingPresets] : parsed;
+    let changed = missingPresets.length > 0;
+
+    // One-time migration to simplify the active dropdown to the 4 core payment modes
+    if (localStorage.getItem(PAYMENT_MODES_4CORE_MIGRATION_KEY) !== "done") {
+      const presetByCode = new Map(INITIAL_PAYMENT_MODES.map((m) => [m.code, m]));
+      merged = merged
+        .map((m) => {
+          const code = (m.code || "").toUpperCase().trim();
+          const preset = presetByCode.get(code);
+          if (!preset) return m;
+          return {
+            ...m,
+            label: preset.label,
+            isActive: preset.isActive,
+          };
+        })
+        .sort((a, b) => {
+          const codeA = (a.code || "").toUpperCase().trim();
+          const codeB = (b.code || "").toUpperCase().trim();
+          const idxA = CORE_PAYMENT_MODE_ORDER.indexOf(codeA as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
+          const idxB = CORE_PAYMENT_MODE_ORDER.indexOf(codeB as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
+          if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+          if (idxA !== -1) return -1;
+          if (idxB !== -1) return 1;
+          return 0;
+        });
+      changed = true;
+      localStorage.setItem(PAYMENT_MODES_4CORE_MIGRATION_KEY, "done");
     }
-    return parsed;
+
+    if (changed) {
+      localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return INITIAL_PAYMENT_MODES;
   }
