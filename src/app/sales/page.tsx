@@ -234,7 +234,16 @@ export default function SalesPage() {
                           if (rItems.length > 1) {
                             return (
                               <span>
-                                {rItems.map((it) => `${it.quantity} Kg ${it.item_name}`).join(" • ")}
+                                {rItems.map((it) => `${it.quantity} ${(it.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg"} ${it.item_name}`).join(" • ")}
+                              </span>
+                            );
+                          }
+                          if (rItems.length === 1) {
+                            const u = (rItems[0].unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
+                            const uRate = u === "Pcs" ? "pc" : "kg";
+                            return (
+                              <span>
+                                {rItems[0].quantity} {u} • {rItems[0].item_name} (₹{rItems[0].unit_price}/{uRate})
                               </span>
                             );
                           }

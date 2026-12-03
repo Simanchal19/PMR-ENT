@@ -90,6 +90,7 @@ export default function CreateBillPage() {
     id: string;
     size: string;
     brand: string;
+    unit: "KG" | "PCS";
     kg: string;
     rate: string;
     amount: number;
@@ -102,7 +103,7 @@ export default function CreateBillPage() {
 
   // Rod Fields - Multi-item list
   const [rodItems, setRodItems] = useState<RodItemInput[]>([
-    { id: "r-1", size: "10mm", brand: "", kg: "", rate: "", amount: 0 }
+    { id: "r-1", size: "10mm", brand: "", unit: "KG", kg: "", rate: "", amount: 0 }
   ]);
 
   // Dynamic Master Catalogs (Admin Configurable)
@@ -230,6 +231,7 @@ export default function CreateBillPage() {
               id: it.id || `r-edit-${idx + 1}`,
               size: matchedSize,
               brand: it.brand || "",
+              unit: (it.unit || "").toUpperCase() === "PCS" ? "PCS" : "KG",
               kg: String(it.quantity || ""),
               rate: String(it.unit_price || ""),
               amount: it.total_amount || 0,
@@ -242,6 +244,7 @@ export default function CreateBillPage() {
             id: "r-edit-1",
             size: bill.rod_details.rod_size || "10mm",
             brand: "",
+            unit: "KG",
             kg: String(bill.rod_details.qty_kg || ""),
             rate: String(bill.rod_details.rate_per_kg || ""),
             amount: bill.rod_details.amount || 0,
@@ -385,9 +388,9 @@ export default function CreateBillPage() {
     }
   };
 
-  const handleRodItemChange = (index: number, field: "size" | "brand" | "kg" | "rate", value: string) => {
+  const handleRodItemChange = (index: number, field: "size" | "brand" | "unit" | "kg" | "rate", value: string) => {
     const updated = [...rodItems];
-    const item = { ...updated[index], [field]: value };
+    const item = { ...updated[index], [field]: field === "unit" ? (value === "PCS" ? "PCS" : "KG") : value } as RodItemInput;
 
     if (field === "size") {
       const s = rodSizes.find(r => r.size === value);
@@ -416,6 +419,7 @@ export default function CreateBillPage() {
         id: `r-${Date.now()}-${prev.length + 1}`,
         size: defaultSize,
         brand: "",
+        unit: "KG",
         kg: "",
         rate: defaultRate,
         amount: 0
@@ -445,7 +449,8 @@ export default function CreateBillPage() {
   const totalCementBags = cementItems.reduce((acc, it) => acc + (parseFloat(it.bags) || 0), 0);
 
   const rodTotal = rodItems.reduce((acc, it) => acc + (it.amount || 0), 0);
-  const totalRodKg = rodItems.reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
+  const totalRodKg = rodItems.filter((it) => it.unit === "KG").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
+  const totalRodPcs = rodItems.filter((it) => it.unit === "PCS").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
 
   const dailyTotal = dailyItems.reduce((acc, it) => acc + (it.amount || 0), 0);
   const totalDailyQty = dailyItems.reduce((acc, it) => acc + (parseFloat(it.qty as any) || 0), 0);
@@ -638,6 +643,7 @@ export default function CreateBillPage() {
       id: "r-1",
       size: activeS[0]?.size || "10mm",
       brand: "",
+      unit: "KG",
       kg: "",
       rate: activeS[0]?.defaultRate ? String(activeS[0].defaultRate) : "",
       amount: 0
@@ -738,7 +744,7 @@ export default function CreateBillPage() {
           brand: (it.brand || "").trim() || undefined,
           item_category: "rod",
           quantity: kg,
-          unit: "KG",
+          unit: it.unit,
           unit_price: rate,
           total_amount: amt
         });
@@ -751,7 +757,7 @@ export default function CreateBillPage() {
       rod_details = {
         rod_size: validRodItems.length === 1 
           ? validRodItems[0].size 
-          : validRodItems.map(it => `${it.size} (${it.kg}kg)`).join(", "),
+          : validRodItems.map(it => `${it.size} (${it.kg}${it.unit === "PCS" ? "pcs" : "kg"})`).join(", "),
         qty_kg: totalKg,
         rate_per_kg: avgRate,
         amount: totalAmt
@@ -1476,7 +1482,7 @@ export default function CreateBillPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] text-amber-700 font-medium hidden sm:inline">
-                      Kg × Rate/Kg = Line Total
+                      Qty × Rate = Line Total
                     </span>
                     {isAdmin && (
                       <button
@@ -1494,15 +1500,16 @@ export default function CreateBillPage() {
 
                 {!isMobile ? (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs table-fixed min-w-[600px]">
+                    <table className="w-full text-left text-xs table-fixed min-w-[680px]">
                       <thead className="bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
                         <tr>
                           <th className="py-2.5 px-3 w-[4%] text-center whitespace-nowrap">#</th>
-                          <th className="py-2.5 px-3 w-[16%] whitespace-nowrap">Rod Size <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[24%] whitespace-nowrap">Brand</th>
-                          <th className="py-2.5 px-3 w-[18%] text-center whitespace-nowrap">Quantity (Kg) <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[20%] text-right whitespace-nowrap">Rate / Kg (₹) <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[18%] text-right whitespace-nowrap">Item Total (₹)</th>
+                          <th className="py-2.5 px-3 w-[15%] whitespace-nowrap">Rod Size <span className="text-rose-500">*</span></th>
+                          <th className="py-2.5 px-3 w-[20%] whitespace-nowrap">Brand</th>
+                          <th className="py-2.5 px-3 w-[12%] whitespace-nowrap">Unit <span className="text-rose-500">*</span></th>
+                          <th className="py-2.5 px-3 w-[15%] text-center whitespace-nowrap">Quantity <span className="text-rose-500">*</span></th>
+                          <th className="py-2.5 px-3 w-[17%] text-right whitespace-nowrap">Rate (₹) <span className="text-rose-500">*</span></th>
+                          <th className="py-2.5 px-3 w-[17%] text-right whitespace-nowrap">Item Total (₹)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1535,14 +1542,26 @@ export default function CreateBillPage() {
                               />
                             </td>
                             <td className="py-2 px-3">
+                              <select
+                                value={item.unit}
+                                onChange={(e) => handleRodItemChange(index, "unit", e.target.value)}
+                                data-testid={`rod-unit-${index}`}
+                                className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                              >
+                                <option value="KG">Kg</option>
+                                <option value="PCS">Pcs</option>
+                              </select>
+                            </td>
+                            <td className="py-2 px-3">
                               <input
                                 type="number"
                                 step="any"
                                 min="0.001"
                                 required
-                                placeholder="e.g. 21"
+                                placeholder={item.unit === "PCS" ? "e.g. 15" : "e.g. 21"}
                                 value={item.kg}
                                 onChange={(e) => handleRodItemChange(index, "kg", e.target.value)}
+                                data-testid={`rod-qty-${index}`}
                                 className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                               />
                             </td>
@@ -1557,6 +1576,7 @@ export default function CreateBillPage() {
                                   placeholder="e.g. 120"
                                   value={item.rate}
                                   onChange={(e) => handleRodItemChange(index, "rate", e.target.value)}
+                                  data-testid={`rod-rate-${index}`}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") {
                                       e.preventDefault();
@@ -1608,24 +1628,40 @@ export default function CreateBillPage() {
                             </button>
                           )}
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                            Rod Size <span className="text-rose-500">*</span>
-                          </label>
-                          <select
-                            ref={(el) => { rodFirstRefs.current[index] = el; }}
-                            value={item.size}
-                            onChange={(e) => handleRodItemChange(index, "size", e.target.value)}
-                            className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                          >
-                            {rodSizes
-                              .filter((s) => s.isActive || s.size === item.size)
-                              .map((s) => (
-                                <option key={s.id} value={s.size}>
-                                  {s.size}
-                                </option>
-                              ))}
-                          </select>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Rod Size <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              ref={(el) => { rodFirstRefs.current[index] = el; }}
+                              value={item.size}
+                              onChange={(e) => handleRodItemChange(index, "size", e.target.value)}
+                              className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                            >
+                              {rodSizes
+                                .filter((s) => s.isActive || s.size === item.size)
+                                .map((s) => (
+                                  <option key={s.id} value={s.size}>
+                                    {s.size}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Unit <span className="text-rose-500">*</span>
+                            </label>
+                            <select
+                              value={item.unit}
+                              onChange={(e) => handleRodItemChange(index, "unit", e.target.value)}
+                              data-testid={`mobile-rod-unit-${index}`}
+                              className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                            >
+                              <option value="KG">Kg</option>
+                              <option value="PCS">Pcs</option>
+                            </select>
+                          </div>
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">Brand</label>
@@ -1639,20 +1675,24 @@ export default function CreateBillPage() {
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">Qty (Kg) *</label>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                              Qty ({item.unit === "PCS" ? "Pcs" : "Kg"}) *
+                            </label>
                             <input
                               type="number"
                               step="any"
                               min="0.001"
                               required
-                              placeholder="21"
+                              placeholder={item.unit === "PCS" ? "15" : "21"}
                               value={item.kg}
                               onChange={(e) => handleRodItemChange(index, "kg", e.target.value)}
                               className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">Unit Rate (₹) *</label>
+                            <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                              Rate/{item.unit === "PCS" ? "Pc" : "Kg"} (₹) *
+                            </label>
                             <input
                               type="number"
                               step="any"
@@ -1699,7 +1739,16 @@ export default function CreateBillPage() {
                   </button>
 
                   <div className="text-right text-xs text-amber-950 font-semibold bg-white px-3 py-1.5 rounded-lg border border-amber-200 flex items-center justify-between sm:justify-end gap-3">
-                    <span>Total: <strong className="font-black text-amber-900">{totalRodKg.toFixed(2)} Kg</strong></span>
+                    <span>
+                      Total:{" "}
+                      <strong className="font-black text-amber-900">
+                        {totalRodPcs > 0 && totalRodKg > 0
+                          ? `${totalRodKg.toFixed(2)} Kg + ${totalRodPcs} Pcs`
+                          : totalRodPcs > 0
+                          ? `${totalRodPcs} Pcs`
+                          : `${totalRodKg.toFixed(2)} Kg`}
+                      </strong>
+                    </span>
                     <span className="text-amber-300">|</span>
                     <span>Subtotal: <strong className="font-black text-amber-900">{formatCurrency(rodTotal)}</strong></span>
                   </div>

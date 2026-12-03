@@ -231,14 +231,18 @@ export default function CustomersPage() {
         const rItems = (b.items || []).filter(it => !isServiceItem(it) && it.item_category === "rod");
         if (rItems.length > 1) {
           goodsDescription = rItems
-            .map(it => `${it.item_name} — ${Number(it.quantity || 0).toFixed(2)} Kg @ ${formatCurrency(it.unit_price)}/kg`)
+            .map(it => {
+              const u = (it.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
+              return `${it.item_name} — ${Number(it.quantity || 0).toFixed(2)} ${u} @ ${formatCurrency(it.unit_price)}/${u === "Pcs" ? "pc" : "kg"}`;
+            })
             .join("; ");
         } else {
+          const singleUnit = (rItems[0]?.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
           const size = b.rod_details?.rod_size || "Steel";
           const kg = b.rod_details?.qty_kg || (rItems[0]?.quantity || 0);
           const rate = b.rod_details?.rate_per_kg || (rItems[0]?.unit_price || 0);
           goodsDescription = kg > 0 
-            ? `TMT Steel Rod ${size} — ${kg.toFixed(2)} Kg @ ${formatCurrency(rate)}/kg` 
+            ? `TMT Steel Rod ${size} — ${kg.toFixed(2)} ${singleUnit} @ ${formatCurrency(rate)}/${singleUnit === "Pcs" ? "pc" : "kg"}` 
             : `TMT Steel Rod Supply`;
         }
       } else {
