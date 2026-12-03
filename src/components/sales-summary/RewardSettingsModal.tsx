@@ -31,6 +31,16 @@ interface RewardSettingsModalProps {
   actorName: string;
   onClose: () => void;
   onSaved: (updated: RewardSettings) => void;
+  title?: string;
+  subtitle?: string;
+  saveHandler?: (
+    settings: {
+      calculation_method: RewardCalculationMethod;
+      financial_year_start_month: number;
+      tiers: RewardTier[];
+    },
+    actor?: string
+  ) => { success: boolean; settings?: RewardSettings; error?: string };
 }
 
 const MONTHS = [
@@ -54,6 +64,9 @@ export default function RewardSettingsModal({
   actorName,
   onClose,
   onSaved,
+  title,
+  subtitle,
+  saveHandler,
 }: RewardSettingsModalProps) {
   const canEdit = canEditRewardSettings(userRole);
   const [method, setMethod] = useState<RewardCalculationMethod>(
@@ -112,7 +125,8 @@ export default function RewardSettingsModal({
       return;
     }
 
-    const res = saveRewardSettings(
+    const persist = saveHandler || saveRewardSettings;
+    const res = persist(
       {
         calculation_method: method,
         financial_year_start_month: fyStartMonth,
@@ -122,11 +136,11 @@ export default function RewardSettingsModal({
     );
 
     if (!res.success || !res.settings) {
-      setError(res.error || "Failed to save reward settings.");
+      setError(res.error || "Failed to save settings.");
       return;
     }
 
-    setSuccess("Loyalty & Reward settings saved! Customer tiers updated live.");
+    setSuccess("Settings saved and tiers updated live.");
     onSaved(res.settings);
     setTimeout(() => {
       onClose();
@@ -144,10 +158,10 @@ export default function RewardSettingsModal({
             </div>
             <div className="min-w-0">
               <h3 className="font-bold text-sm sm:text-base truncate">
-                Customer Loyalty &amp; Reward Configuration
+                {title || "Customer Loyalty & Reward Configuration"}
               </h3>
               <p className="text-[11px] text-slate-300 truncate">
-                Configure reward calculation basis, financial year &amp; tier thresholds
+                {subtitle || "Configure reward calculation basis, financial year & tier thresholds"}
               </p>
             </div>
           </div>

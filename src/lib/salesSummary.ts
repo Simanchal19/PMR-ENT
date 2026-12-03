@@ -454,7 +454,7 @@ export interface SalesSummaryResult {
  * Distribute a document's total amount cleanly across categories using its goods line items.
  * Shared by both Sales Bills and itemized Sales Returns so non-goods adjustments stay proportional.
  */
-function splitLinesAmountByCategory(
+export function splitLinesAmountByCategory(
   items: Bill["items"] | undefined,
   totalAmount: number,
   fallbackCatId: SalesSummaryCategoryId
@@ -527,7 +527,7 @@ function splitReturnAmountByCategory(
   );
 }
 
-function evaluateCustomerReward(
+export function evaluateCustomerReward(
   basisAmount: number,
   activeTiersSorted: RewardTier[]
 ): {

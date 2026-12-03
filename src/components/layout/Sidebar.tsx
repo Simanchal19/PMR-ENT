@@ -147,7 +147,11 @@ export default function Sidebar() {
       title: "Purchases & Stock",
       items: [
         { href: "/purchases/new", label: "Record Purchase", icon: PlusCircle, highlight: true },
-        { href: "/purchases", label: "Purchases & Suppliers", icon: Truck },
+        { href: "/purchases", label: "Purchases & Bills", icon: Receipt },
+        { href: "/suppliers", label: "Suppliers & Ledger", icon: Users },
+        { href: "/purchase-summary", label: "Supplier Record", icon: Award },
+        { href: "/supplier-payments", label: "Payments Made", icon: CreditCard },
+        { href: "/purchase-returns", label: "Purchase Returns", icon: Undo2 },
         { href: "/inventory", label: "Stock & Inventory", icon: Package },
       ],
     },

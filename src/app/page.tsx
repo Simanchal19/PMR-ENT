@@ -807,7 +807,7 @@ export default function DashboardPage() {
           </Link>
 
           <Link
-            href="/purchases?tab=payments"
+            href="/supplier-payments"
             className="p-2.5 sm:p-3.5 rounded-xl bg-emerald-50/40 hover:bg-emerald-50 border border-emerald-200/80 transition-colors flex flex-col justify-between"
           >
             <div>
@@ -824,7 +824,7 @@ export default function DashboardPage() {
           </Link>
 
           <Link
-            href="/purchases?tab=suppliers"
+            href="/suppliers"
             className="p-2.5 sm:p-3.5 rounded-xl bg-rose-50/40 hover:bg-rose-50 border border-rose-200/80 transition-colors flex flex-col justify-between"
           >
             <div>
