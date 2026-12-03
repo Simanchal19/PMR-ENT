@@ -1738,6 +1738,179 @@ export function updatePaymentEntryStatus(params: {
   return { success: true, payment: updatedDraft };
 }
 
+/**
+ * Edit an existing posted payment receipt (customer, date, entries/modes/denominations, amount, notes).
+ * Preserves receipt_number & existing bill allocations while atomically reconciling customer balance.
+ */
+export function updatePaymentReceipt(
+  paymentId: string,
+  paymentData: {
+    customer_id: string;
+    customer_name: string;
+    payment_date: string;
+    amount: number;
+    payment_mode: PaymentMode;
+    reference_number?: string;
+    notes?: string;
+    entries: Omit<PaymentEntry, "id" | "receipt_id">[];
+  },
+  actor?: string
+): { success: boolean; payment?: Payment; error?: string } {
+  const payments = getPayments();
+  const pIdx = payments.findIndex((p) => p.id === paymentId);
+  if (pIdx === -1) {
+    return { success: false, error: "Payment receipt not found." };
+  }
+
+  const existing = payments[pIdx];
+  if (existing.status !== "posted") {
+    return { success: false, error: "Cannot edit a voided payment receipt." };
+  }
+
+  const allocatedTotal = (existing.allocations || []).reduce(
+    (sum, a) => sum + (a.allocated_amount || 0),
+    0
+  );
+
+  const sameCustomer =
+    existing.customer_id === paymentData.customer_id ||
+    existing.customer_name.trim().toUpperCase() === paymentData.customer_name.trim().toUpperCase();
+  if (!sameCustomer && allocatedTotal > MONEY_EPSILON) {
+    return {
+      success: false,
+      error: `Cannot change customer because ₹${allocatedTotal.toFixed(2)} of this receipt is already allocated to bills. Reverse allocations first.`,
+    };
+  }
+
+  if (!Array.isArray(paymentData.entries) || paymentData.entries.length === 0) {
+    return { success: false, error: "At least one payment entry is required." };
+  }
+
+  let normalizedEntries: PaymentEntry[];
+  try {
+    normalizedEntries = paymentData.entries.map((raw, idx) =>
+      sanitizePaymentEntryInput(raw, idx, existing.id, paymentData.payment_date)
+    );
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Invalid payment entry values." };
+  }
+
+  const entriesSum = Math.round(normalizedEntries.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  const expectedTotal = Math.round((Number(paymentData.amount) || 0) * 100) / 100;
+  if (expectedTotal <= 0 || Math.abs(entriesSum - expectedTotal) > MONEY_EPSILON) {
+    return {
+      success: false,
+      error: `Total of payment entries (₹${entriesSum.toFixed(2)}) must equal receipt amount (₹${expectedTotal.toFixed(2)}).`,
+    };
+  }
+
+  const oldConfirmed = getPaymentConfirmedAmount(existing);
+  const newConfirmed = Math.round(
+    normalizedEntries.reduce((s, e) => (isPaymentEntryConfirmed(e) ? s + e.amount : s), 0) * 100
+  ) / 100;
+  const newPending = Math.round(
+    normalizedEntries.reduce((s, e) => (isPaymentEntryPending(e) ? s + e.amount : s), 0) * 100
+  ) / 100;
+
+  if (newConfirmed + MONEY_EPSILON < allocatedTotal) {
+    return {
+      success: false,
+      error: `Confirmed receipt amount (₹${newConfirmed.toFixed(2)}) cannot be less than ₹${allocatedTotal.toFixed(2)} already allocated to bills. Reverse allocations first.`,
+    };
+  }
+
+  const newUnallocated = Math.max(0, Math.round((newConfirmed - allocatedTotal) * 100) / 100);
+  const allocationStatus: Payment["allocation_status"] =
+    newConfirmed <= MONEY_EPSILON && newPending > MONEY_EPSILON
+      ? "pending_confirmation"
+      : newUnallocated <= MONEY_EPSILON && newConfirmed > MONEY_EPSILON
+      ? "fully_allocated"
+      : allocatedTotal > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  const derivedRef =
+    paymentData.reference_number ||
+    normalizedEntries.map((e) => e.transaction_reference || e.cheque_number).filter(Boolean).join(", ") ||
+    undefined;
+
+  const updatedPayment: Payment = {
+    ...existing,
+    customer_id: paymentData.customer_id,
+    customer_name: paymentData.customer_name,
+    payment_date: paymentData.payment_date,
+    amount: expectedTotal,
+    payment_mode: normalizedEntries[0].payment_mode,
+    reference_number: derivedRef,
+    notes: paymentData.notes?.trim() || undefined,
+    confirmed_amount: newConfirmed,
+    pending_amount: newPending,
+    unallocated_amount: newUnallocated,
+    allocation_status: allocationStatus,
+    entries: normalizedEntries,
+    allocations: (existing.allocations || []).map((a) => ({
+      ...a,
+      payment_date: paymentData.payment_date,
+    })),
+  };
+
+  payments[pIdx] = updatedPayment;
+  savePayments(payments);
+
+  // Reconcile customer balances atomically
+  const customers = getCustomers();
+  let customersDirty = false;
+  if (sameCustomer) {
+    const delta = Math.round((newConfirmed - oldConfirmed) * 100) / 100;
+    if (Math.abs(delta) > MONEY_EPSILON) {
+      const cIdx = customers.findIndex(
+        (c) =>
+          c.id === updatedPayment.customer_id ||
+          c.name.trim().toUpperCase() === updatedPayment.customer_name.trim().toUpperCase()
+      );
+      if (cIdx >= 0) {
+        customers[cIdx].total_paid_amount += delta;
+        customers[cIdx].current_balance -= delta;
+        customersDirty = true;
+      }
+    }
+  } else {
+    const oldIdx = customers.findIndex(
+      (c) =>
+        c.id === existing.customer_id ||
+        c.name.trim().toUpperCase() === existing.customer_name.trim().toUpperCase()
+    );
+    if (oldIdx >= 0 && Math.abs(oldConfirmed) > MONEY_EPSILON) {
+      customers[oldIdx].total_paid_amount -= oldConfirmed;
+      customers[oldIdx].current_balance += oldConfirmed;
+      customersDirty = true;
+    }
+    const newIdx = customers.findIndex(
+      (c) =>
+        c.id === updatedPayment.customer_id ||
+        c.name.trim().toUpperCase() === updatedPayment.customer_name.trim().toUpperCase()
+    );
+    if (newIdx >= 0 && Math.abs(newConfirmed) > MONEY_EPSILON) {
+      customers[newIdx].total_paid_amount += newConfirmed;
+      customers[newIdx].current_balance -= newConfirmed;
+      customersDirty = true;
+    }
+  }
+  if (customersDirty) {
+    saveCustomers(customers);
+  }
+
+  const modeSummary = normalizedEntries.map((e) => `${e.payment_mode} ₹${e.amount}`).join(" + ");
+  addAuditLog({
+    action: "UPDATE_PAYMENT",
+    entity: `Receipt ${updatedPayment.receipt_number} (${updatedPayment.customer_name})`,
+    actor,
+    notes: `Edited receipt ${updatedPayment.receipt_number}: ₹${existing.amount} (confirmed ₹${oldConfirmed}) -> ₹${updatedPayment.amount} [${modeSummary}] (confirmed ₹${newConfirmed}).`,
+  });
+
+  return { success: true, payment: updatedPayment };
+}
+
 /* ------------------------------------------------------------------ */
 /*  Payment Allocation & Bill Settlement Management                   */
 /* ------------------------------------------------------------------ */

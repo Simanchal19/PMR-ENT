@@ -5,6 +5,7 @@ import {
   getPayments, 
   getCustomers, 
   recordPayment, 
+  updatePaymentReceipt,
   createCustomer,
   getPaymentModes,
   getBusinessBankAccounts,
@@ -42,6 +43,7 @@ import {
   AlertTriangle,
   Clock,
   ShieldAlert,
+  Edit2,
 } from "lucide-react";
 import PaymentAllocationModal from "@/components/payments/PaymentAllocationModal";
 import { PaymentModeManagerModal } from "@/components/admin/MasterCatalogModals";
@@ -50,6 +52,7 @@ import PaymentEntryCard, {
   DraftPaymentEntry,
   createDefaultDraftEntry,
   draftToPaymentEntry,
+  paymentEntryToDraft,
   validateDraftEntry,
 } from "@/components/payments/PaymentEntryFields";
 
@@ -74,6 +77,7 @@ export default function PaymentsPage() {
   const [notes, setNotes] = useState("");
   const [draftEntries, setDraftEntries] = useState<DraftPaymentEntry[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
 
   // Dynamic Master Modes, Bank Accounts & UPI Providers
   const [paymentModes, setPaymentModes] = useState<PaymentModeOption[]>([]);
@@ -222,6 +226,7 @@ export default function PaymentsPage() {
     const today = getTodayDateString();
     const activeBanks = bankAccounts.filter((b) => b.is_active);
     const activeUpis = upiProviders.filter((u) => u.isActive);
+    setEditingPayment(null);
     setSelectedCustomerId("");
     setCustomerSearch("");
     setIsDropdownOpen(false);
@@ -233,6 +238,26 @@ export default function PaymentsPage() {
     setDraftEntries([
       createDefaultDraftEntry("CASH", today, activeUpis[0]?.name || "PhonePe", activeBanks[0]),
     ]);
+    setShowAddModal(true);
+  };
+
+  const handleOpenEditModal = (pay: Payment) => {
+    const fallbackDate = pay.payment_date || (pay.created_at ? pay.created_at.slice(0, 10) : getTodayDateString());
+    const matchedCust =
+      customers.find((c) => c.id === pay.customer_id) ||
+      customers.find((c) => c.name.trim().toUpperCase() === (pay.customer_name || "").trim().toUpperCase());
+
+    const normalized = getNormalizedPaymentEntries(pay);
+    setEditingPayment(pay);
+    setSelectedCustomerId(matchedCust?.id || pay.customer_id);
+    setCustomerSearch(matchedCust?.name || pay.customer_name);
+    setIsDropdownOpen(false);
+    setPayDate(fallbackDate);
+    setReceiptAmount(pay.amount ? String(pay.amount) : "");
+    setReceiptAmountManual(true);
+    setNotes(pay.notes || "");
+    setFormError(null);
+    setDraftEntries(normalized.map((e) => paymentEntryToDraft(e, fallbackDate)));
     setShowAddModal(true);
   };
 
@@ -334,21 +359,42 @@ export default function PaymentsPage() {
 
     try {
       const builtEntries = draftEntries.map((d) => draftToPaymentEntry(d, bankAccounts));
-      recordPayment({
-        customer_id: cust.id,
-        customer_name: cust.name,
-        payment_date: payDate,
-        amount: effectiveReceiptAmount,
-        payment_mode: builtEntries[0].payment_mode,
-        reference_number: builtEntries
+      const derivedRef =
+        builtEntries
           .map((x) => x.transaction_reference || x.cheque_number)
           .filter(Boolean)
-          .join(", ") || undefined,
-        notes: notes.trim() || undefined,
-        entries: builtEntries,
-      });
+          .join(", ") || undefined;
+
+      if (editingPayment) {
+        const res = updatePaymentReceipt(editingPayment.id, {
+          customer_id: cust.id,
+          customer_name: cust.name,
+          payment_date: payDate,
+          amount: effectiveReceiptAmount,
+          payment_mode: builtEntries[0].payment_mode,
+          reference_number: derivedRef,
+          notes: notes.trim() || undefined,
+          entries: builtEntries,
+        });
+        if (!res.success) {
+          setFormError(res.error || "Failed to update payment receipt.");
+          return;
+        }
+      } else {
+        recordPayment({
+          customer_id: cust.id,
+          customer_name: cust.name,
+          payment_date: payDate,
+          amount: effectiveReceiptAmount,
+          payment_mode: builtEntries[0].payment_mode,
+          reference_number: derivedRef,
+          notes: notes.trim() || undefined,
+          entries: builtEntries,
+        });
+      }
 
       setShowAddModal(false);
+      setEditingPayment(null);
       setSelectedCustomerId("");
       setCustomerSearch("");
       setReceiptAmount("");
@@ -606,6 +652,17 @@ export default function PaymentsPage() {
                             <span>{!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}</span>
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditModal(pay)}
+                            data-testid={`edit-receipt-${pay.receipt_number}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                            title="Edit Payment Receipt"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>Edit</span>
+                          </button>
+
                           {canApproveStatus && actionEntry && (
                             <button
                               type="button"
@@ -710,6 +767,15 @@ export default function PaymentsPage() {
                       >
                         {!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(pay)}
+                        data-testid={`mobile-edit-receipt-${pay.receipt_number}`}
+                        className="px-2.5 py-1 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1"
+                      >
+                        <Edit2 className="w-3 h-3" />
+                        <span>Edit</span>
+                      </button>
                       {canApproveStatus && actionEntry && (
                         <button
                           type="button"
@@ -748,12 +814,23 @@ export default function PaymentsPage() {
           <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
             <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 shrink-0">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">Record Payment Receipt</h3>
+                <h3 className="font-bold text-slate-900 text-base">
+                  {editingPayment ? `Edit Payment Receipt · ${editingPayment.receipt_number}` : "Record Payment Receipt"}
+                </h3>
                 <p className="text-[11px] text-slate-500">
-                  Supports cash denominations, UPI, bank transfer, cards, cheque clearing &amp; split payments
+                  {editingPayment
+                    ? "Modify date, payment modes, cash denominations, references or notes with automatic ledger reconciliation"
+                    : "Supports cash denominations, UPI, bank transfer, cards, cheque clearing & split payments"}
                 </p>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddModal(false);
+                  setEditingPayment(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1065,7 +1142,10 @@ export default function PaymentsPage() {
               <div className="px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-end gap-2 shrink-0 text-xs">
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(false)}
+                  onClick={() => {
+                    setShowAddModal(false);
+                    setEditingPayment(null);
+                  }}
                   className="px-4 py-2 border border-slate-200 bg-white rounded-lg text-slate-600 hover:bg-slate-50 font-semibold"
                 >
                   Cancel
@@ -1076,7 +1156,7 @@ export default function PaymentsPage() {
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-sm inline-flex items-center justify-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Save Receipt &amp; Credit Ledger</span>
+                  <span>{editingPayment ? "Update Receipt & Reconcile Ledger" : "Save Receipt & Credit Ledger"}</span>
                 </button>
               </div>
             </form>

@@ -110,6 +110,51 @@ export function createDefaultDraftEntry(
   };
 }
 
+export function paymentEntryToDraft(entry: PaymentEntry, fallbackDateYmd: string): DraftPaymentEntry {
+  const mode = (entry.payment_mode || "CASH").toUpperCase().trim() as PaymentMode;
+  const baseDate = (entry.payment_date || fallbackDateYmd || "").slice(0, 10) || fallbackDateYmd;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const paymentDatetime =
+    entry.payment_date && entry.payment_date.includes("T")
+      ? entry.payment_date.slice(0, 16)
+      : `${baseDate}T${hh}:${mm}`;
+
+  const denomQty = createEmptyDenominationQty();
+  for (const d of entry.denominations || []) {
+    const val = Number(d.denomination) as CashDenominationValue;
+    if (val in denomQty) {
+      denomQty[val] = d.quantity > 0 ? String(d.quantity) : "";
+    }
+  }
+
+  return {
+    localId: `draft-${entry.id || Date.now()}-${Math.floor(Math.random() * 10000)}`,
+    payment_mode: mode,
+    amount: entry.amount ? String(entry.amount) : "",
+    payment_status: entry.payment_status || "confirmed",
+    transaction_reference: entry.transaction_reference || "",
+    receiving_account_id: entry.receiving_account_id || "",
+    bank_name: entry.bank_name || "",
+    transfer_type: entry.transfer_type || (mode === "NEFT" || mode === "RTGS" || mode === "IMPS" ? mode : "NEFT"),
+    provider: entry.provider || (mode === "UPI" ? "PhonePe" : ""),
+    upi_id: entry.upi_id || "",
+    card_type: entry.card_type || (mode === "DEBIT_CARD" ? "debit" : "credit"),
+    card_network: entry.card_network || "Visa",
+    cheque_number: entry.cheque_number || entry.transaction_reference || "",
+    cheque_date: entry.cheque_date || baseDate,
+    deposit_date: entry.deposit_date || "",
+    cheque_status: entry.cheque_status || "received",
+    payment_date: baseDate,
+    payment_datetime: paymentDatetime,
+    denominationQty: denomQty,
+    coins_amount: entry.coins_amount && entry.coins_amount > 0 ? String(entry.coins_amount) : "",
+    attachments: entry.attachments ? [...entry.attachments] : [],
+    notes: entry.notes || "",
+  };
+}
+
 export function getDraftDenominationLines(entry: DraftPaymentEntry) {
   return CASH_DENOMINATION_VALUES.map((denom) => {
     const qty = Math.max(0, Math.floor(Number(entry.denominationQty[denom]) || 0));
