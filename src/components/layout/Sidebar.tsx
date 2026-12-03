@@ -22,7 +22,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Building2,
-  Award
+  Award,
+  ChevronDown,
+  ChevronRight
 } from "lucide-react";
 import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
@@ -118,13 +120,7 @@ export default function Sidebar() {
     items: NavItem[];
   }
 
-  const navSections: NavSection[] = [
-    {
-      title: "Overview",
-      items: [
-        { href: "/", label: "Dashboard", icon: LayoutDashboard },
-      ],
-    },
+  const collapsibleSections: NavSection[] = [
     {
       title: "Estimate",
       items: [
@@ -166,6 +162,187 @@ export default function Sidebar() {
       ],
     },
   ];
+
+  const isNavItemActive = (href: string): boolean => {
+    if (!pathname) return false;
+    if (href === "/") return pathname === "/";
+    if (href === "/sales") {
+      return pathname === "/sales" || (pathname.startsWith("/sales/") && !pathname.startsWith("/sales/new"));
+    }
+    if (href === "/purchases") {
+      return pathname === "/purchases" || (pathname.startsWith("/purchases/") && !pathname.startsWith("/purchases/new"));
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  const findActiveSectionTitle = (): string | null => {
+    const match = collapsibleSections.find((sec) => sec.items.some((item) => isNavItemActive(item.href)));
+    return match ? match.title : null;
+  };
+
+  const [openSection, setOpenSection] = useState<string | null>(() => findActiveSectionTitle());
+
+  // Automatically expand the active module's parent section when navigating
+  useEffect(() => {
+    const activeSec = findActiveSectionTitle();
+    setOpenSection(activeSec);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
+
+  const toggleSection = (title: string) => {
+    setOpenSection((prev) => (prev === title ? null : title));
+  };
+
+  const renderNavigation = (isCollapsedRail: boolean, closeMobileOnNav: boolean) => {
+    const isDashActive = isNavItemActive("/");
+    return (
+      <nav className={`flex-1 py-2.5 space-y-2 overflow-y-auto ${isCollapsedRail ? "px-2" : "px-3"}`}>
+        {/* OVERVIEW — Always directly accessible */}
+        <div>
+          {!isCollapsedRail && (
+            <div className="px-2.5 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase">
+              Overview
+            </div>
+          )}
+          <Link
+            href="/"
+            title="Dashboard"
+            onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
+            className={`flex items-center ${
+              isCollapsedRail ? "justify-center px-0 py-2.5" : "justify-between px-3 py-2"
+            } rounded-lg text-xs font-medium transition-colors ${
+              isDashActive
+                ? "bg-blue-600 text-white shadow-sm font-semibold"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <LayoutDashboard className={`w-4 h-4 shrink-0 ${isDashActive ? "text-white" : "text-slate-400"}`} />
+              {!isCollapsedRail && <span className="truncate">Dashboard</span>}
+            </div>
+          </Link>
+        </div>
+
+        {/* COLLAPSIBLE ACCORDION SECTIONS */}
+        {collapsibleSections.map((section) => {
+          const sectionHasActive = section.items.some((it) => isNavItemActive(it.href));
+          const isExpanded = openSection === section.title;
+          const pendingAlertCount =
+            section.title === "Sales & Billing" && unverifiedCount > 0 ? unverifiedCount : 0;
+
+          if (isCollapsedRail) {
+            return (
+              <div key={section.title} className="pt-2 border-t border-slate-800/80 space-y-0.5">
+                {section.items.map((link) => {
+                  const isActive = isNavItemActive(link.href);
+                  const Icon = link.icon;
+                  return (
+                    <Link
+                      key={link.href}
+                      href={link.href}
+                      title={link.label}
+                      className={`flex items-center justify-center px-0 py-2.5 rounded-lg text-xs font-medium transition-colors relative ${
+                        isActive
+                          ? "bg-blue-600 text-white shadow-sm font-semibold"
+                          : link.highlight
+                          ? "text-blue-300 hover:bg-slate-800 hover:text-white"
+                          : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                      }`}
+                    >
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : link.highlight ? "text-blue-400" : "text-slate-400"}`} />
+                      {link.badge && link.badge !== "Admin" && (
+                        <span className="w-2 h-2 rounded-full bg-amber-400 absolute top-1.5 right-1.5" />
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            );
+          }
+
+          return (
+            <div key={section.title} className="pt-2 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => toggleSection(section.title)}
+                aria-expanded={isExpanded}
+                data-testid={`nav-section-${section.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[10px] font-extrabold tracking-wider uppercase transition-colors ${
+                  isExpanded || sectionHasActive
+                    ? "text-slate-100 bg-slate-800/50"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/40"
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="truncate">{section.title}</span>
+                  {!isExpanded && pendingAlertCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-500 text-slate-900">
+                      {pendingAlertCount}
+                    </span>
+                  )}
+                </div>
+                {isExpanded ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-300 shrink-0 transition-transform duration-200" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform duration-200" />
+                )}
+              </button>
+
+              <div
+                className={`grid transition-all duration-200 ease-in-out ${
+                  isExpanded ? "grid-rows-[1fr] opacity-100 mt-1" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <div className="ml-2.5 pl-2.5 border-l border-slate-700/60 space-y-0.5 py-0.5">
+                    {section.items.map((link) => {
+                      const isActive = isNavItemActive(link.href);
+                      const Icon = link.icon;
+                      return (
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          title={link.label}
+                          onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
+                          className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors ${
+                            isActive
+                              ? "bg-blue-600 text-white shadow-sm font-semibold"
+                              : link.highlight
+                              ? "text-blue-300 hover:bg-slate-800 hover:text-white"
+                              : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                isActive ? "text-white" : link.highlight ? "text-blue-400" : "text-slate-400"
+                              }`}
+                            />
+                            <span className="truncate">{link.label}</span>
+                          </div>
+                          {link.badge && (
+                            <span
+                              className={`px-1.5 py-0.2 text-[10px] rounded-full font-bold shrink-0 ${
+                                link.badge === "Admin"
+                                  ? "bg-slate-700 text-slate-200"
+                                  : "bg-amber-500 text-slate-900"
+                              }`}
+                            >
+                              {link.badge}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </nav>
+    );
+  };
 
   return (
     <>
@@ -211,57 +388,8 @@ export default function Sidebar() {
           </button>
         </div>
 
-        {/* Navigation Menu Grouped into Clear Modules */}
-        <nav className={`flex-1 py-2 space-y-3.5 overflow-y-auto ${collapsed ? "px-2" : "px-3"}`}>
-          {navSections.map((section, sIdx) => (
-            <div key={section.title} className={sIdx > 0 ? "pt-2.5 border-t border-slate-800/80" : ""}>
-              {!collapsed && (
-                <div className="px-3 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase">
-                  {section.title}
-                </div>
-              )}
-              <div className="space-y-0.5">
-                {section.items.map((link) => {
-                  const isActive = pathname === link.href;
-                  const Icon = link.icon;
-                  return (
-                    <Link
-                      key={link.href}
-                      href={link.href}
-                      title={link.label}
-                      className={`flex items-center ${
-                        collapsed ? "justify-center px-0 py-2.5" : "justify-between px-3 py-2"
-                      } rounded-lg text-xs font-medium transition-colors relative ${
-                        isActive
-                          ? "bg-blue-600 text-white shadow-sm font-semibold"
-                          : link.highlight
-                          ? "text-blue-300 hover:bg-slate-800 hover:text-white"
-                          : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : link.highlight ? "text-blue-400" : "text-slate-400"}`} />
-                        {!collapsed && <span className="truncate">{link.label}</span>}
-                      </div>
-                      {!collapsed && link.badge && (
-                        <span className={`px-1.5 py-0.2 text-[10px] rounded-full font-bold ${
-                          link.badge === "Admin" 
-                            ? "bg-slate-700 text-slate-200"
-                            : "bg-amber-500 text-slate-900"
-                        }`}>
-                          {link.badge}
-                        </span>
-                      )}
-                      {collapsed && link.badge && link.badge !== "Admin" && (
-                        <span className="w-2 h-2 rounded-full bg-amber-400 absolute top-1.5 right-1.5" />
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>
+        {/* Navigation Menu Grouped into Collapsible Modules */}
+        {renderNavigation(collapsed, false)}
 
         {/* Desktop Sidebar User Profile & Logout Footer */}
         <div className={`border-t border-slate-700/60 bg-[#0F1A2A]/80 text-xs space-y-3 ${collapsed ? "p-2.5" : "p-4"}`}>
@@ -362,49 +490,7 @@ export default function Sidebar() {
             </div>
 
             {/* Drawer Navigation Links */}
-            <nav className="flex-1 px-3 py-2 space-y-3.5 overflow-y-auto">
-              {navSections.map((section, sIdx) => (
-                <div key={section.title} className={sIdx > 0 ? "pt-2.5 border-t border-slate-800/80" : ""}>
-                  <div className="px-3 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase">
-                    {section.title}
-                  </div>
-                  <div className="space-y-0.5">
-                    {section.items.map((link) => {
-                      const isActive = pathname === link.href;
-                      const Icon = link.icon;
-                      return (
-                        <Link
-                          key={link.href}
-                          href={link.href}
-                          onClick={() => setMobileOpen(false)}
-                          className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
-                            isActive
-                              ? "bg-blue-600 text-white shadow-sm font-semibold"
-                              : link.highlight
-                              ? "text-blue-300 hover:bg-slate-800 hover:text-white"
-                              : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-white" : link.highlight ? "text-blue-400" : "text-slate-400"}`} />
-                            <span className="truncate">{link.label}</span>
-                          </div>
-                          {link.badge && (
-                            <span className={`px-1.5 py-0.2 text-[10px] rounded-full font-bold shrink-0 ${
-                              link.badge === "Admin" 
-                                ? "bg-slate-700 text-slate-200"
-                                : "bg-amber-500 text-slate-900"
-                            }`}>
-                              {link.badge}
-                            </span>
-                          )}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </nav>
+            {renderNavigation(false, true)}
 
             {/* Drawer User Profile & Account Footer */}
             <div className="p-3.5 border-t border-slate-700/60 bg-[#0F1A2A]/80 space-y-3">
