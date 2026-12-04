@@ -1024,7 +1024,35 @@ export default function CreateBillPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Main Billing Form (Full Width) */}
           <div className="w-full space-y-4">
-            {/* Top Bar Card: Customer / Party Name + Quick Pills + Bill Date */}
+            {/* Compact Horizontal Category Pill Tabs */}
+            <div className="space-y-2">
+              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider px-0.5">
+                Select Product Category
+              </label>
+              <div className="flex overflow-x-auto md:flex-wrap items-center gap-2 pb-1 whitespace-nowrap">
+                {BILL_CATEGORIES.map((c) => {
+                  const Icon = CATEGORY_ICONS[c.id] || Layers;
+                  const isActive = category === c.id;
+                  return (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => setCategory(c.id)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
+                        isActive
+                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : "text-slate-500"}`} />
+                      <span>{c.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Customer / Party Name + Quick Pills + Bill Date */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:gap-4 items-start">
                 {/* Customer Search + Pill Actions (col-span-8 on md+) */}
@@ -1203,34 +1231,6 @@ export default function CreateBillPage() {
                   />
                   <p className="text-[11px] text-slate-400">Defaulted to today ({billDate})</p>
                 </div>
-              </div>
-            </div>
-
-            {/* Compact Horizontal Category Pill Tabs */}
-            <div className="space-y-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider px-0.5">
-                Select Product Category
-              </label>
-              <div className="flex overflow-x-auto md:flex-wrap items-center gap-2 pb-1 whitespace-nowrap">
-                {BILL_CATEGORIES.map((c) => {
-                  const Icon = CATEGORY_ICONS[c.id] || Layers;
-                  const isActive = category === c.id;
-                  return (
-                    <button
-                      type="button"
-                      key={c.id}
-                      onClick={() => setCategory(c.id)}
-                      className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                        isActive
-                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                          : "bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                      }`}
-                    >
-                      <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : "text-slate-500"}`} />
-                      <span>{c.label}</span>
-                    </button>
-                  );
-                })}
               </div>
             </div>
 
