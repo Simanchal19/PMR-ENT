@@ -43,9 +43,20 @@ import {
   Wrench,
   Paintbrush,
   Cog,
-  Sparkles
+  Sparkles,
+  BarChart3
 } from "lucide-react";
 import Link from "next/link";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
 import { CementBrandManagerModal, RodSizeManagerModal } from "@/components/admin/MasterCatalogModals";
 
 const CATEGORY_ICONS: Record<BillCategory, any> = {
@@ -113,6 +124,7 @@ export default function CreateBillPage() {
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
   const [cementStockMap, setCementStockMap] = useState<Record<string, StockItemSummary>>({});
+  const [cementStockScope, setCementStockScope] = useState<"all" | "bill">("all");
   const [isAdmin, setIsAdmin] = useState(false);
   const [showCementModal, setShowCementModal] = useState(false);
   const [showRodModal, setShowRodModal] = useState(false);
@@ -520,6 +532,77 @@ export default function CreateBillPage() {
     }
     return map;
   }, [cementStockSummaryByBrand]);
+
+  // Graph-wise Cement Stock Summary across Opening Stock + Total Purchase - Sales = Closing Stock
+  const cementStockChartData = useMemo(() => {
+    const activeBrandSet = new Set(
+      cementBrands.filter((b) => b.isActive).map((b) => b.name.trim().toUpperCase())
+    );
+    const inBillSet = new Set(
+      cementItems.map((it) => (it.brand || "").trim().toUpperCase()).filter(Boolean)
+    );
+
+    const allKeys: string[] = [];
+    const seen = new Set<string>();
+    const addKey = (raw: string) => {
+      const k = raw.trim().toUpperCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        allKeys.push(k);
+      }
+    };
+
+    Object.keys(cementStockMap).forEach(addKey);
+    cementItems.forEach((it) => addKey(it.brand || ""));
+
+    const rows = allKeys
+      .filter((key) => {
+        if (cementStockScope === "bill") return inBillSet.has(key);
+        const s = cementStockMap[key];
+        const hasActivity =
+          s &&
+          (Math.abs(s.opening_stock) > 0 ||
+            Math.abs(s.purchased_qty) > 0 ||
+            Math.abs(s.sold_qty) > 0 ||
+            Math.abs(s.available_stock) > 0);
+        return activeBrandSet.has(key) || inBillSet.has(key) || hasActivity;
+      })
+      .map((key) => {
+        const s = cementStockMap[key];
+        const opening = Number((s?.opening_stock ?? 0).toFixed(2));
+        const purchase = Number((((s?.purchased_qty ?? 0) - (s?.purchase_return_qty ?? 0))).toFixed(2));
+        const postedSales = Number(
+          (((s?.sold_qty ?? 0) - (s?.sales_return_qty ?? 0) - (origEditingCementQtyByBrand[key] ?? 0))).toFixed(2)
+        );
+        const currentBillBags = Number((cementStockLookup[key]?.selling ?? 0).toFixed(2));
+        const totalSales = Number((postedSales + currentBillBags).toFixed(2));
+        const closing = Number((opening + purchase - totalSales).toFixed(2));
+
+        return {
+          key,
+          brand: s?.name || key,
+          inBill: inBillSet.has(key),
+          openingStock: opening,
+          totalPurchase: purchase,
+          postedSales,
+          currentBillBags,
+          totalSales,
+          closingStock: closing,
+        };
+      });
+
+    const totals = rows.reduce(
+      (acc, r) => ({
+        openingStock: Number((acc.openingStock + r.openingStock).toFixed(2)),
+        totalPurchase: Number((acc.totalPurchase + r.totalPurchase).toFixed(2)),
+        totalSales: Number((acc.totalSales + r.totalSales).toFixed(2)),
+        closingStock: Number((acc.closingStock + r.closingStock).toFixed(2)),
+      }),
+      { openingStock: 0, totalPurchase: 0, totalSales: 0, closingStock: 0 }
+    );
+
+    return { rows, totals };
+  }, [cementBrands, cementItems, cementStockMap, cementStockLookup, origEditingCementQtyByBrand, cementStockScope]);
 
   const rodTotal = rodItems.reduce((acc, it) => acc + (it.amount || 0), 0);
   const totalRodKg = rodItems.filter((it) => it.unit === "KG").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
@@ -2362,6 +2445,217 @@ export default function CreateBillPage() {
               </div>
             </div>
           </div>
+
+          {/* Cement Stock Summary — Graph & Formula Breakdown (ONLY for Cement Bill) */}
+          {category === "cement" && (
+            <div
+              data-testid="cement-stock-summary-section"
+              className="bg-white rounded-2xl border border-emerald-200 shadow-2xs p-4 sm:p-5 space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-200">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <BarChart3 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <h2 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                      Cement Stock Summary
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                      Live Closing Stock
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Stock + Total Purchase − Sales = Closing Stock (includes quantities entered in this bill)
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setCementStockScope("all")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      cementStockScope === "all"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    All Brands
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCementStockScope("bill")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      cementStockScope === "bill"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Bill Brands Only
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Formula Summary Tiles: Opening Stock + Total Purchase - Sales = Closing Stock */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+                    Opening Stock
+                  </div>
+                  <div
+                    data-testid="stock-sum-opening"
+                    className="text-lg sm:text-xl font-black text-slate-900 font-mono mt-1"
+                  >
+                    {cementStockChartData.totals.openingStock} <span className="text-xs font-bold text-slate-500">Bags</span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 p-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                    + Total Purchase
+                  </div>
+                  <div
+                    data-testid="stock-sum-purchase"
+                    className="text-lg sm:text-xl font-black text-blue-900 font-mono mt-1"
+                  >
+                    {cementStockChartData.totals.totalPurchase} <span className="text-xs font-bold text-blue-600">Bags</span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                    − Total Sales (incl. Bill)
+                  </div>
+                  <div
+                    data-testid="stock-sum-sales"
+                    className="text-lg sm:text-xl font-black text-amber-900 font-mono mt-1"
+                  >
+                    {cementStockChartData.totals.totalSales} <span className="text-xs font-bold text-amber-700">Bags</span>
+                  </div>
+                </div>
+
+                <div
+                  className={`rounded-xl border p-3 ${
+                    cementStockChartData.totals.closingStock < 0
+                      ? "border-rose-300 bg-rose-50/70"
+                      : "border-emerald-300 bg-emerald-50/70"
+                  }`}
+                >
+                  <div
+                    className={`text-[10px] font-bold uppercase tracking-wider ${
+                      cementStockChartData.totals.closingStock < 0 ? "text-rose-700" : "text-emerald-800"
+                    }`}
+                  >
+                    = Closing Stock
+                  </div>
+                  <div
+                    data-testid="stock-sum-closing"
+                    className={`text-lg sm:text-xl font-black font-mono mt-1 ${
+                      cementStockChartData.totals.closingStock < 0 ? "text-rose-700" : "text-emerald-900"
+                    }`}
+                  >
+                    {cementStockChartData.totals.closingStock}{" "}
+                    <span className="text-xs font-bold opacity-75">Bags</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Graph-Wise Bar Chart */}
+              {cementStockChartData.rows.length > 0 ? (
+                <>
+                  <div
+                    data-testid="cement-stock-chart-container"
+                    className="w-full h-64 sm:h-72 rounded-xl border border-slate-200 bg-slate-50/40 p-3"
+                  >
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={cementStockChartData.rows}
+                        margin={{ top: 10, right: 12, left: -12, bottom: 5 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis
+                          dataKey="brand"
+                          tick={{ fontSize: 11, fill: "#334155", fontWeight: 600 }}
+                          axisLine={{ stroke: "#cbd5e1" }}
+                        />
+                        <YAxis
+                          tick={{ fontSize: 11, fill: "#64748b" }}
+                          axisLine={{ stroke: "#cbd5e1" }}
+                        />
+                        <Tooltip
+                          formatter={(val: any, name: any) => [`${val} Bags`, name]}
+                          contentStyle={{
+                            borderRadius: "10px",
+                            borderColor: "#cbd5e1",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                          }}
+                        />
+                        <Legend wrapperStyle={{ fontSize: "11px", fontWeight: 600 }} />
+                        <Bar dataKey="openingStock" name="Opening Stock" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="totalPurchase" name="Total Purchase" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="totalSales" name="Total Sales" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="closingStock" name="Closing Stock" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* Brand-Wise Formula Table */}
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold uppercase text-[10px]">
+                        <tr>
+                          <th className="py-2 px-3">Cement Brand</th>
+                          <th className="py-2 px-3 text-right">Stock (Opening)</th>
+                          <th className="py-2 px-3 text-right">+ Total Purchase</th>
+                          <th className="py-2 px-3 text-right">− Sales (incl. Bill)</th>
+                          <th className="py-2 px-3 text-right">= Closing Stock</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-slate-800">
+                        {cementStockChartData.rows.map((r) => (
+                          <tr
+                            key={`sum-row-${r.key}`}
+                            className={r.inBill ? "bg-emerald-50/40 font-semibold" : "hover:bg-slate-50/70"}
+                          >
+                            <td className="py-2 px-3 font-bold text-slate-900">
+                              <div className="flex items-center gap-1.5">
+                                <span>{r.brand}</span>
+                                {r.inBill && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase">
+                                    In Bill
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono">{r.openingStock} Bags</td>
+                            <td className="py-2 px-3 text-right font-mono text-blue-700">+{r.totalPurchase} Bags</td>
+                            <td className="py-2 px-3 text-right font-mono text-amber-700">
+                              −{r.totalSales} Bags
+                              {r.currentBillBags > 0 && (
+                                <span className="block text-[10px] text-amber-600 font-normal">
+                                  ({r.currentBillBags} in current bill)
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className={`py-2 px-3 text-right font-mono font-black ${
+                                r.closingStock < 0 ? "text-rose-600" : "text-emerald-700"
+                              }`}
+                            >
+                              {r.closingStock} Bags
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <div className="p-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                  No cement brands or stock transactions recorded yet.
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Mobile Fixed Bottom Action Bar (< 768px) */}
           <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-4 py-3 shadow-lg flex items-center justify-between gap-3">
