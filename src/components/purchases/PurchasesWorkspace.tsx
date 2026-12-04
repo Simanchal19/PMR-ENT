@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
   reconcileAllSuppliers,
@@ -81,6 +82,7 @@ export default function PurchasesWorkspace({
 }: {
   initialTab?: PurchaseWorkspaceTab;
 }) {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<PurchaseWorkspaceTab>(initialTab);
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -97,6 +99,8 @@ export default function PurchasesWorkspace({
   // Search & filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | BillCategory>("all");
+  const [paymentFilter, setPaymentFilter] = useState<"all" | "unallocated" | "cash" | "bank">("all");
+  const [returnTypeFilter, setReturnTypeFilter] = useState<"all" | "CEMENT" | "ROD" | "ELECTRIC">("all");
 
   // Selected Purchase Bill Preview Modal
   const [selectedBill, setSelectedBill] = useState<PurchaseBill | null>(null);
@@ -192,13 +196,20 @@ export default function PurchasesWorkspace({
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab");
-      if (
-        tabParam === "bills" ||
-        tabParam === "suppliers" ||
-        tabParam === "payments" ||
-        tabParam === "returns"
-      ) {
-        setActiveTab(tabParam);
+      if (tabParam === "suppliers") {
+        router.replace("/suppliers");
+        return;
+      }
+      if (tabParam === "payments") {
+        router.replace("/supplier-payments");
+        return;
+      }
+      if (tabParam === "returns") {
+        router.replace("/purchase-returns");
+        return;
+      }
+      if (tabParam === "bills") {
+        setActiveTab("bills");
       }
       const catParam = params.get("category");
       if (catParam && BILL_CATEGORIES.some((c) => c.id === catParam)) {
@@ -246,25 +257,32 @@ export default function PurchasesWorkspace({
 
   const filteredPayments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return supplierPayments;
-    return supplierPayments.filter(
-      (p) =>
+    return supplierPayments.filter((p) => {
+      if (paymentFilter === "unallocated" && p.unallocated_amount <= 0.01) return false;
+      if (paymentFilter === "cash" && p.payment_mode !== "CASH") return false;
+      if (paymentFilter === "bank" && p.payment_mode === "CASH") return false;
+      if (!q) return true;
+      return (
         p.voucher_number.toLowerCase().includes(q) ||
         p.supplier_name.toLowerCase().includes(q) ||
         (p.reference_number || "").toLowerCase().includes(q)
-    );
-  }, [supplierPayments, search]);
+      );
+    });
+  }, [supplierPayments, search, paymentFilter]);
 
   const filteredReturns = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return purchaseReturns;
-    return purchaseReturns.filter(
-      (r) =>
+    return purchaseReturns.filter((r) => {
+      if (returnTypeFilter !== "all" && r.item_type !== returnTypeFilter) return false;
+      if (!q) return true;
+      return (
         r.debit_note_number.toLowerCase().includes(q) ||
         r.supplier_name.toLowerCase().includes(q) ||
-        (r.brand_or_size || "").toLowerCase().includes(q)
-    );
-  }, [purchaseReturns, search]);
+        (r.brand_or_size || "").toLowerCase().includes(q) ||
+        (r.reason || "").toLowerCase().includes(q)
+      );
+    });
+  }, [purchaseReturns, search, returnTypeFilter]);
 
   // Handlers
   const handleCreateSupplier = (e: React.FormEvent) => {
@@ -610,161 +628,305 @@ export default function PurchasesWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Purchases, Suppliers & Payable Ledger
-          </h1>
-          <p className="text-sm text-slate-500">
-            Manage stock inward invoices, supplier accounts payable, payment allocations and debit notes
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              if (suppliers.length > 0 && !paySupplierId) setPaySupplierId(suppliers[0].id);
-              setShowAddPaymentModal(true);
-            }}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>Pay Supplier</span>
-          </button>
-
-          <Link
-            href="/purchases/new"
-            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition-colors"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Record Purchase Bill</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* Top KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-            <span>Net Purchases (Inward)</span>
-            <Receipt className="w-4 h-4 text-blue-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-1.5">
-            {formatCurrency(purchaseMetrics?.net_purchases ?? 0)}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-            <span>Gross: {formatCurrency(purchaseMetrics?.gross_purchases ?? 0)}</span>
-            {(purchaseMetrics?.purchase_returns ?? 0) > 0 && (
-              <span className="text-rose-600 font-semibold">
-                -{formatCurrency(purchaseMetrics?.purchase_returns ?? 0)} returns
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-            <span>Supplier Payments Made</span>
-            <CreditCard className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-emerald-700 mt-1.5">
-            {formatCurrency(purchaseMetrics?.supplier_payments_total ?? 0)}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-1">
-            {supplierPayments.length} payment vouchers recorded
-          </div>
-        </div>
-
-        <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-2xs bg-rose-50/20">
-          <div className="flex items-center justify-between text-xs font-bold text-rose-700 uppercase">
-            <span>Total Supplier Payable</span>
-            <Building2 className="w-4 h-4 text-rose-600" />
-          </div>
-          <div className="text-2xl font-black text-rose-700 mt-1.5">
-            {formatCurrency(purchaseMetrics?.total_supplier_payable ?? 0)}
-          </div>
-          <div className="text-[11px] text-slate-600 mt-1">
-            {purchaseMetrics?.unpaid_purchase_bills_count ?? 0} unpaid •{" "}
-            {purchaseMetrics?.partially_paid_purchase_bills_count ?? 0} partial bills
-          </div>
-        </div>
-
-        <Link
-          href="/inventory"
-          className="bg-white rounded-xl border border-slate-200 hover:border-blue-400 p-4 shadow-2xs transition-all group"
-        >
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-            <span>Available Godown Stock</span>
-            <Package className="w-4 h-4 text-amber-600 group-hover:scale-110 transition-transform" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-1.5">
-            {formatCurrency(stockSummary?.totalInventoryValue ?? 0)}
-          </div>
-          <div className="text-[11px] text-blue-600 font-semibold mt-1">
-            {stockSummary?.totalCementBagsAvailable ?? 0} Bags Cement • {stockSummary?.totalRodKgAvailable ?? 0} Kg Rod →
-          </div>
-        </Link>
-      </div>
-
-      {/* Main Navigation Tabs & Search Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: "bills", href: "/purchases", label: `Purchase Bills (${purchaseBills.length})`, icon: Receipt },
-            { id: "suppliers", href: "/suppliers", label: `Suppliers & Ledger (${suppliers.length})`, icon: Building2 },
-            { id: "payments", href: "/supplier-payments", label: `Payments Made (${supplierPayments.length})`, icon: CreditCard },
-            { id: "returns", href: "/purchase-returns", label: `Purchase Returns (${purchaseReturns.length})`, icon: RotateCcw },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <Link
-                key={t.id}
-                href={t.href}
-                onClick={() => setActiveTab(t.id as PurchaseWorkspaceTab)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors ${
-                  activeTab === t.id
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
+    <div className="space-y-5">
+      {/* Dedicated Standalone Header for Each Purchase Page */}
+      {activeTab === "bills" && (
+        <>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Purchases &amp; Billing Register
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                {purchaseBills.length} inward bills recorded • Net Inward Value:{" "}
+                <strong className="text-slate-800">{formatCurrency(purchaseMetrics?.net_purchases ?? 0)}</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as any)}
+                aria-label="Filter purchase bills by category"
+                className="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-700"
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
+                <option value="all">All Categories</option>
+                {BILL_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search voucher #, invoice #, supplier..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+              <Link
+                href="/purchases/new"
+                className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition-colors"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Record Purchase Bill</span>
               </Link>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {activeTab === "bills" && (
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as any)}
-              className="px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-700"
-            >
-              <option value="all">All Categories</option>
-              {BILL_CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <div className="relative flex-1 sm:w-64">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search supplier, voucher or invoice #..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-            />
+            </div>
           </div>
-        </div>
-      </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
+                <span>Net Purchases (Inward)</span>
+                <Receipt className="w-4 h-4 text-blue-600" />
+              </div>
+              <div className="text-2xl font-black text-slate-900 mt-1.5">
+                {formatCurrency(purchaseMetrics?.net_purchases ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Gross: {formatCurrency(purchaseMetrics?.gross_purchases ?? 0)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
+                <span>Purchase Bills Posted</span>
+                <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+              </div>
+              <div className="text-2xl font-black text-slate-900 mt-1.5">
+                {purchaseBills.length}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Filtered showing {filteredBills.length} bill(s)
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-2xs bg-rose-50/20">
+              <div className="flex items-center justify-between text-xs font-bold text-rose-700 uppercase">
+                <span>Pending Bill Settlement</span>
+                <AlertCircle className="w-4 h-4 text-rose-600" />
+              </div>
+              <div className="text-2xl font-black text-rose-700 mt-1.5">
+                {(purchaseMetrics?.unpaid_purchase_bills_count ?? 0) + (purchaseMetrics?.partially_paid_purchase_bills_count ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                {purchaseMetrics?.unpaid_purchase_bills_count ?? 0} unpaid •{" "}
+                {purchaseMetrics?.partially_paid_purchase_bills_count ?? 0} partial
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {activeTab === "suppliers" && (
+        <>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Suppliers &amp; Payable Ledger
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Manage vendor accounts, GSTIN details, supplier payable balances &amp; statements
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search supplier name, code, GSTIN..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (suppliers.length > 0 && !paySupplierId) setPaySupplierId(suppliers[0].id);
+                  setShowAddPaymentModal(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>Pay Supplier</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAddSupplierModal(true)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add New Supplier</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
+                <span>Registered Suppliers</span>
+                <Building2 className="w-4 h-4 text-blue-600" />
+              </div>
+              <div className="text-2xl font-black text-slate-900 mt-1.5">
+                {suppliers.length}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-1">
+                Active vendor ledger accounts
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-rose-200 p-4 shadow-2xs bg-rose-50/20">
+              <div className="flex items-center justify-between text-xs font-bold text-rose-700 uppercase">
+                <span>Total Supplier Payable Due</span>
+                <Building2 className="w-4 h-4 text-rose-600" />
+              </div>
+              <div className="text-2xl font-black text-rose-700 mt-1.5">
+                {formatCurrency(purchaseMetrics?.total_supplier_payable ?? 0)}
+              </div>
+              <div className="text-[11px] text-slate-600 mt-1">
+                Net balance owed across all vendors
+              </div>
+            </div>
+            <Link
+              href="/inventory"
+              className="bg-white rounded-xl border border-slate-200 hover:border-blue-400 p-4 shadow-2xs transition-all group"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
+                <span>Available Godown Stock</span>
+                <Package className="w-4 h-4 text-amber-600 group-hover:scale-110 transition-transform" />
+              </div>
+              <div className="text-2xl font-black text-slate-900 mt-1.5">
+                {formatCurrency(stockSummary?.totalInventoryValue ?? 0)}
+              </div>
+              <div className="text-[11px] text-blue-600 font-semibold mt-1">
+                {stockSummary?.totalCementBagsAvailable ?? 0} Bags Cement • {stockSummary?.totalRodKgAvailable ?? 0} Kg Rod →
+              </div>
+            </Link>
+          </div>
+        </>
+      )}
+
+      {activeTab === "payments" && (
+        <>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Payments Made &amp; Supplier Disbursements
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                {supplierPayments.length} vouchers • Total Paid:{" "}
+                <strong className="text-emerald-700">{formatCurrency(purchaseMetrics?.supplier_payments_total ?? 0)}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (suppliers.length > 0 && !paySupplierId) setPaySupplierId(suppliers[0].id);
+                setShowAddPaymentModal(true);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors self-start lg:self-auto"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Record Supplier Payment</span>
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "all", label: `All (${supplierPayments.length})` },
+                { id: "unallocated", label: "Unallocated Credit" },
+                { id: "cash", label: "Cash" },
+                { id: "bank", label: "Bank / Transfer / UPI" },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setPaymentFilter(pill.id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    paymentFilter === pill.id
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative flex-1 sm:w-64 sm:max-w-xs">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search voucher #, supplier, UTR..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {activeTab === "returns" && (
+        <>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                Purchase Returns &amp; Debit Notes
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                {purchaseReturns.length} debit notes issued • Total Return Credit:{" "}
+                <strong className="text-rose-700">{formatCurrency(purchaseMetrics?.purchase_returns ?? 0)}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (suppliers.length > 0 && !retSupplierId) setRetSupplierId(suppliers[0].id);
+                setShowAddReturnModal(true);
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors self-start lg:self-auto"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Issue Debit Note (Purchase Return)</span>
+            </button>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: "all", label: `All Returns (${purchaseReturns.length})` },
+                { id: "CEMENT", label: "Cement" },
+                { id: "ROD", label: "Rod / Steel" },
+                { id: "ELECTRIC", label: "Electrical / Other" },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setReturnTypeFilter(pill.id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                    returnTypeFilter === pill.id
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative flex-1 sm:w-64 sm:max-w-xs">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search debit note #, supplier, reason..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ===================================================================== */}
       {/* TAB 1: PURCHASE BILLS REGISTER                                        */}
@@ -891,19 +1053,7 @@ export default function PurchasesWorkspace({
       {/* TAB 2: SUPPLIERS & PAYABLE LEDGER                                     */}
       {/* ===================================================================== */}
       {activeTab === "suppliers" && (
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setShowAddSupplierModal(true)}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add New Supplier</span>
-            </button>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -920,7 +1070,14 @@ export default function PurchasesWorkspace({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-xs">
-                  {filteredSuppliers.map((sup) => (
+                  {filteredSuppliers.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center text-slate-400">
+                        No suppliers found matching your search.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSuppliers.map((sup) => (
                     <tr key={sup.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-slate-500">{sup.code}</td>
                       <td className="py-3 px-4">
@@ -999,10 +1156,10 @@ export default function PurchasesWorkspace({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
-            </div>
           </div>
         </div>
       )}
@@ -1084,22 +1241,7 @@ export default function PurchasesWorkspace({
       {/* TAB 4: PURCHASE RETURNS (DEBIT NOTES)                                 */}
       {/* ===================================================================== */}
       {activeTab === "returns" && (
-        <div className="space-y-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                if (suppliers.length > 0 && !retSupplierId) setRetSupplierId(suppliers[0].id);
-                setShowAddReturnModal(true);
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Issue Debit Note (Purchase Return)</span>
-            </button>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -1141,7 +1283,6 @@ export default function PurchasesWorkspace({
                   )}
                 </tbody>
               </table>
-            </div>
           </div>
         </div>
       )}
