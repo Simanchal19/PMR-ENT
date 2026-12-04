@@ -12,9 +12,10 @@ import {
   getCementBrands,
   getRodSizes,
   getHardwareItems,
+  calculateInventoryStock,
   getStoredUserRole
 } from "@/lib/storage";
-import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem } from "@/lib/types";
+import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary } from "@/lib/types";
 import { formatCurrency, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { getClientSession } from "@/lib/auth";
 import { 
@@ -24,6 +25,7 @@ import {
   Trash2, 
   CheckCircle2, 
   AlertCircle, 
+  AlertTriangle,
   Search, 
   Zap, 
   X, 
@@ -110,6 +112,7 @@ export default function CreateBillPage() {
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
+  const [cementStockMap, setCementStockMap] = useState<Record<string, StockItemSummary>>({});
   const [isAdmin, setIsAdmin] = useState(false);
   const [showCementModal, setShowCementModal] = useState(false);
   const [showRodModal, setShowRodModal] = useState(false);
@@ -304,6 +307,13 @@ export default function CreateBillPage() {
       setRodSizes(latestS);
       setHardwareItems(latestH);
 
+      const inv = calculateInventoryStock();
+      const cMap: Record<string, StockItemSummary> = {};
+      inv.cementStock.forEach((s) => {
+        cMap[s.name.toUpperCase()] = s;
+      });
+      setCementStockMap(cMap);
+
       if (!editIdParam) {
         const activeB = latestB.filter(b => b.isActive);
         if (activeB.length > 0) {
@@ -447,6 +457,69 @@ export default function CreateBillPage() {
   // Compute Totals dynamically from user input
   const cementTotal = cementItems.reduce((acc, it) => acc + (it.amount || 0), 0);
   const totalCementBags = cementItems.reduce((acc, it) => acc + (parseFloat(it.bags) || 0), 0);
+
+  // Restore originally posted bags when editing an existing cement bill before subtracting current input
+  const origEditingCementQtyByBrand = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!editingBill || editingBill.bill_category !== "cement") return map;
+    const isService = (it: any) =>
+      it.unit === "SERVICE" ||
+      (it.item_name || "").toLowerCase().includes("labour") ||
+      (it.item_name || "").toLowerCase().includes("transport");
+    const goods = (editingBill.items || []).filter((it) => !isService(it));
+    if (goods.length > 0) {
+      for (const it of goods) {
+        const key = ((it.brand || it.item_name || "").replace(/\s*Cement$/i, "")).trim().toUpperCase();
+        if (key) map[key] = (map[key] || 0) + (Number(it.quantity) || 0);
+      }
+    } else if (editingBill.cement_details?.cement_type) {
+      const key = editingBill.cement_details.cement_type.trim().toUpperCase();
+      map[key] = (map[key] || 0) + (Number(editingBill.cement_details.qty_bags) || 0);
+    }
+    return map;
+  }, [editingBill]);
+
+  // Live Available Stock & After-Sell Remaining Stock per Cement Brand (strictly for Cement Bill)
+  const cementStockSummaryByBrand = useMemo(() => {
+    const soldMap: Record<string, number> = {};
+    const orderedKeys: string[] = [];
+    const displayNames: Record<string, string> = {};
+
+    for (const it of cementItems) {
+      const rawName = (it.brand || "").trim();
+      if (!rawName) continue;
+      const key = rawName.toUpperCase();
+      if (!Object.prototype.hasOwnProperty.call(soldMap, key)) {
+        soldMap[key] = 0;
+        orderedKeys.push(key);
+        displayNames[key] = rawName;
+      }
+      soldMap[key] += parseFloat(it.bags) || 0;
+    }
+
+    return orderedKeys.map((key) => {
+      const available = Number(
+        ((cementStockMap[key]?.available_stock ?? 0) + (origEditingCementQtyByBrand[key] ?? 0)).toFixed(2)
+      );
+      const selling = Number((soldMap[key] || 0).toFixed(2));
+      const remaining = Number((available - selling).toFixed(2));
+      return {
+        key,
+        brand: displayNames[key],
+        available,
+        selling,
+        remaining,
+      };
+    });
+  }, [cementItems, cementStockMap, origEditingCementQtyByBrand]);
+
+  const cementStockLookup = useMemo(() => {
+    const map: Record<string, { available: number; selling: number; remaining: number }> = {};
+    for (const row of cementStockSummaryByBrand) {
+      map[row.key] = { available: row.available, selling: row.selling, remaining: row.remaining };
+    }
+    return map;
+  }, [cementStockSummaryByBrand]);
 
   const rodTotal = rodItems.reduce((acc, it) => acc + (it.amount || 0), 0);
   const totalRodKg = rodItems.filter((it) => it.unit === "KG").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
@@ -1269,6 +1342,54 @@ export default function CreateBillPage() {
                   </div>
                 </div>
 
+                {/* Live Cement Stock Status Bar (Available Stock & Remaining After Sell) */}
+                {cementStockSummaryByBrand.length > 0 && (
+                  <div
+                    data-testid="cement-sales-stock-bar"
+                    className="px-4 py-2.5 bg-white border-b border-emerald-200/70 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      Godown Stock Check
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {cementStockSummaryByBrand.map((row) => (
+                        <div key={row.key} className="inline-flex flex-wrap items-center gap-1.5">
+                          <span
+                            data-testid={`cement-avail-pill-${row.key}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                              row.available < 0
+                                ? "bg-rose-50 border-rose-300 text-rose-700"
+                                : row.available === 0
+                                ? "bg-amber-50 border-amber-300 text-amber-800"
+                                : "bg-emerald-50 border-emerald-300 text-emerald-800"
+                            }`}
+                          >
+                            {row.available < 0 && <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />}
+                            <span>
+                              Available {row.brand} Stock: {row.available} Bags
+                            </span>
+                          </span>
+                          <span
+                            data-testid={`cement-remaining-pill-${row.key}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                              row.remaining < 0
+                                ? "bg-rose-50 border-rose-300 text-rose-700"
+                                : row.remaining === 0
+                                ? "bg-amber-50 border-amber-300 text-amber-800"
+                                : "bg-slate-100 border-slate-300 text-slate-800"
+                            }`}
+                          >
+                            {row.remaining < 0 && <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />}
+                            <span>
+                              Remaining After Sell: {row.remaining} Bags
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {!isMobile ? (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs table-fixed min-w-[540px]">
@@ -1282,7 +1403,9 @@ export default function CreateBillPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {cementItems.map((item, index) => (
+                        {cementItems.map((item, index) => {
+                          const brandStats = cementStockLookup[(item.brand || "").trim().toUpperCase()];
+                          return (
                           <tr key={item.id} className="hover:bg-emerald-50/20">
                             <td className="py-2 px-3 text-center font-bold text-slate-500">{index + 1}</td>
                             <td className="py-2 px-3">
@@ -1300,6 +1423,17 @@ export default function CreateBillPage() {
                                     </option>
                                   ))}
                               </select>
+                              {brandStats && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] font-semibold">
+                                  <span className={brandStats.available < 0 ? "text-rose-600" : "text-emerald-700"}>
+                                    Avail: {brandStats.available} Bags
+                                  </span>
+                                  <span className="text-slate-300">•</span>
+                                  <span className={brandStats.remaining < 0 ? "text-rose-600 font-bold" : "text-slate-600"}>
+                                    After Sell: {brandStats.remaining} Bags
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             <td className="py-2 px-3">
                               <input
@@ -1352,13 +1486,16 @@ export default function CreateBillPage() {
                               </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 ) : (
                   <div className="p-3 space-y-2.5">
-                    {cementItems.map((item, index) => (
+                    {cementItems.map((item, index) => {
+                      const brandStats = cementStockLookup[(item.brand || "").trim().toUpperCase()];
+                      return (
                       <div key={item.id} className="rounded-xl border border-emerald-200/80 bg-emerald-50/20 p-3 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
@@ -1393,6 +1530,17 @@ export default function CreateBillPage() {
                                 </option>
                               ))}
                           </select>
+                          {brandStats && (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] font-semibold">
+                              <span className={brandStats.available < 0 ? "text-rose-600" : "text-emerald-700"}>
+                                Avail: {brandStats.available} Bags
+                              </span>
+                              <span className="text-slate-300">•</span>
+                              <span className={brandStats.remaining < 0 ? "text-rose-600 font-bold" : "text-slate-600"}>
+                                After Sell: {brandStats.remaining} Bags
+                              </span>
+                            </div>
+                          )}
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                           <div>
@@ -1437,7 +1585,8 @@ export default function CreateBillPage() {
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
