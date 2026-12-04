@@ -47,6 +47,8 @@ import {
   Wrench,
   Paintbrush,
   Cog,
+  MapPin,
+  AlertTriangle,
 } from "lucide-react";
 
 const categoryIconMap: Record<string, any> = {
@@ -86,7 +88,10 @@ export default function CreatePurchaseBillPage() {
   const [category, setCategory] = useState<BillCategory>("cement");
   const [purchaseDate, setPurchaseDate] = useState(getTodayDateString());
   const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
+  const [dispatchPlantAddress, setDispatchPlantAddress] = useState("");
+  const [transporterName, setTransporterName] = useState("");
   const [vehicleNumber, setVehicleNumber] = useState("");
+  const [challanNumber, setChallanNumber] = useState("");
   const [freightAmount, setFreightAmount] = useState("");
   const [notes, setNotes] = useState("");
   const [successBill, setSuccessBill] = useState<PurchaseBill | null>(null);
@@ -95,6 +100,14 @@ export default function CreatePurchaseBillPage() {
   const [cementType, setCementType] = useState("LNT");
   const [cementBags, setCementBags] = useState("");
   const [cementPurchaseRate, setCementPurchaseRate] = useState("");
+
+  // Cement Extra Charges (Labour Unloading & Staff/Stock Charges)
+  const [labourBags, setLabourBags] = useState("");
+  const [labourRate, setLabourRate] = useState("");
+  const [labourBagsEdited, setLabourBagsEdited] = useState(false);
+  const [staffBags, setStaffBags] = useState("");
+  const [staffRate, setStaffRate] = useState("");
+  const [staffBagsEdited, setStaffBagsEdited] = useState(false);
 
   // Rod Fields
   const [rodSize, setRodSize] = useState("10mm");
@@ -192,15 +205,34 @@ export default function CreatePurchaseBillPage() {
   }, []);
 
   // Totals calculation (no GST tax added on purchase entry)
-  const cementSubtotal = (parseFloat(cementBags) || 0) * (parseFloat(cementPurchaseRate) || 0);
+  const cementBagsNum = parseFloat(cementBags) || 0;
+  const cementRateNum = parseFloat(cementPurchaseRate) || 0;
+  const cementSubtotal = Number((cementBagsNum * cementRateNum).toFixed(2));
+
+  const labourBagsNum = parseFloat(labourBags) || 0;
+  const labourRateNum = parseFloat(labourRate) || 0;
+  const labourAmount = Number((labourBagsNum * labourRateNum).toFixed(2));
+
+  const staffBagsNum = parseFloat(staffBags) || 0;
+  const staffRateNum = parseFloat(staffRate) || 0;
+  const staffAmount = Number((staffBagsNum * staffRateNum).toFixed(2));
+
+  const totalExtraCharges = Number((labourAmount + staffAmount).toFixed(2));
+
   const rodSubtotal = (parseFloat(rodKg) || 0) * (parseFloat(rodPurchaseRate) || 0);
   const dailySubtotal = dailyItems.reduce((acc, it) => acc + (it.amount || 0), 0);
 
   const itemsSubtotal =
     category === "cement" ? cementSubtotal : category === "rod" ? rodSubtotal : dailySubtotal;
-  const freight = parseFloat(freightAmount) || 0;
+  const freight = category === "cement" ? totalExtraCharges : parseFloat(freightAmount) || 0;
 
   const currentTotal = Number((itemsSubtotal + freight).toFixed(2));
+
+  const handleCementBagsChange = (val: string) => {
+    setCementBags(val);
+    if (!labourBagsEdited) setLabourBags(val);
+    if (!staffBagsEdited) setStaffBags(val);
+  };
 
   const matchingSuppliers = useMemo(() => {
     const q = supplierSearch.trim().toLowerCase();
@@ -291,6 +323,9 @@ export default function CreatePurchaseBillPage() {
       supplier_name: selectedSupplier.name,
       supplier_invoice_number: supplierInvoiceNo,
       supplier_gstin: selectedSupplier.gstin,
+      dispatch_plant_address: dispatchPlantAddress,
+      transporter_name: transporterName,
+      challan_number: challanNumber,
       bill_category: category,
       purchase_date: purchaseDate,
       vehicle_number: vehicleNumber,
@@ -314,12 +349,16 @@ export default function CreatePurchaseBillPage() {
     };
 
     if (category === "cement") {
-      const bags = parseFloat(cementBags) || 0;
-      const rate = parseFloat(cementPurchaseRate) || 0;
+      billPayload.labour_unloading_bags = labourBagsNum;
+      billPayload.labour_unloading_rate = labourRateNum;
+      billPayload.labour_unloading_amount = labourAmount;
+      billPayload.staff_stock_bags = staffBagsNum;
+      billPayload.staff_stock_rate = staffRateNum;
+      billPayload.staff_stock_amount = staffAmount;
       billPayload.cement_details = {
         cement_type: cementType,
-        qty_bags: bags,
-        unit_rate: rate,
+        qty_bags: cementBagsNum,
+        unit_rate: cementRateNum,
         amount: cementSubtotal,
       };
       billPayload.items = [
@@ -328,9 +367,9 @@ export default function CreatePurchaseBillPage() {
           bill_id: "",
           item_name: `Cement Purchase - ${cementType}`,
           item_category: "CEMENT",
-          quantity: bags,
+          quantity: cementBagsNum,
           unit: "BAGS",
-          unit_price: rate,
+          unit_price: cementRateNum,
           total_amount: cementSubtotal,
         },
       ];
@@ -381,10 +420,19 @@ export default function CreatePurchaseBillPage() {
   const resetFormForNext = () => {
     setSuccessBill(null);
     setSupplierInvoiceNo("");
+    setDispatchPlantAddress("");
+    setTransporterName("");
     setVehicleNumber("");
+    setChallanNumber("");
     setFreightAmount("");
     setCementBags("");
     setCementPurchaseRate("");
+    setLabourBags("");
+    setLabourRate("");
+    setLabourBagsEdited(false);
+    setStaffBags("");
+    setStaffRate("");
+    setStaffBagsEdited(false);
     setRodKg("");
     setRodPurchaseRate("");
     setDailyItems([{ name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }]);
@@ -395,10 +443,12 @@ export default function CreatePurchaseBillPage() {
   };
 
   const activeCementStock = cementStockMap[cementType.toUpperCase()];
+  const currentCementStockQty = activeCementStock?.available_stock ?? 0;
+  const afterInwardCementStockQty = Number((currentCementStockQty + cementBagsNum).toFixed(2));
   const activeRodStock = rodStockMap[rodSize.toLowerCase()];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-200">
         <div className="flex items-center gap-3">
@@ -442,7 +492,17 @@ export default function CreatePurchaseBillPage() {
               </h2>
               <p className="text-xs text-slate-500">
                 Supplier: <strong className="text-slate-800">{successBill.supplier_name}</strong> •
-                Supplier Invoice: <strong className="font-mono">{successBill.supplier_invoice_number}</strong>
+                Invoice: <strong className="font-mono">{successBill.supplier_invoice_number}</strong>
+                {successBill.challan_number && (
+                  <span>
+                    {" "}• Challan: <strong className="font-mono">{successBill.challan_number}</strong>
+                  </span>
+                )}
+                {successBill.dispatch_plant_address && (
+                  <span>
+                    {" "}• Plant: <strong className="text-slate-700">{successBill.dispatch_plant_address}</strong>
+                  </span>
+                )}
                 {successBill.supplier_gstin && (
                   <span>
                     {" "}• GSTIN: <strong className="font-mono">{successBill.supplier_gstin}</strong>
@@ -476,8 +536,17 @@ export default function CreatePurchaseBillPage() {
               <span className="font-bold text-slate-800">{formatCurrency(successBill.subtotal)}</span>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 font-bold uppercase block">Freight Charges</span>
+              <span className="text-[10px] text-slate-400 font-bold uppercase block">
+                {successBill.bill_category === "cement" ? "Labour & Staff Charges" : "Freight Charges"}
+              </span>
               <span className="font-bold text-slate-800">{formatCurrency(successBill.freight_amount)}</span>
+              {successBill.bill_category === "cement" &&
+                ((successBill.labour_unloading_amount || 0) > 0 || (successBill.staff_stock_amount || 0) > 0) && (
+                  <span className="block text-[10px] text-slate-500">
+                    Labour: {formatCurrency(successBill.labour_unloading_amount || 0)} • Staff:{" "}
+                    {formatCurrency(successBill.staff_stock_amount || 0)}
+                  </span>
+                )}
             </div>
             <div>
               <span className="text-[10px] text-emerald-700 font-bold uppercase block">Grand Total</span>
@@ -588,8 +657,8 @@ export default function CreatePurchaseBillPage() {
               </div>
             </div>
 
-            {/* Supplier & Invoice Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
+            {/* 1. Top Row — Supplier & Plant Details */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
               {/* Supplier Searchable Dropdown */}
               <div className="relative" ref={dropdownRef}>
                 <div className="flex items-center justify-between mb-1">
@@ -720,141 +789,404 @@ export default function CreatePurchaseBillPage() {
                 )}
               </div>
 
-              {/* Invoice No, Date & Truck No */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Dispatch Plant Address */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Dispatch Plant Address {category === "cement" && <span className="text-rose-500">*</span>}
+                </label>
+                <div className="relative">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    required={category === "cement"}
+                    placeholder="Enter plant address (e.g. L&T Plant, Jajpur, Odisha)"
+                    value={dispatchPlantAddress}
+                    onChange={(e) => setDispatchPlantAddress(e.target.value)}
+                    data-testid="dispatch-plant-address"
+                    className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 font-medium"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Blue-Tinted Card — GST TAX INVOICE DETAILS */}
+            <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-200 space-y-3">
+              <div className="text-xs font-bold text-blue-900 uppercase tracking-wider">
+                GST TAX INVOICE DETAILS
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Supplier Bill / Challan #
+                    Invoice No. {category === "cement" && <span className="text-rose-500">*</span>}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. INV-8841"
+                    required={category === "cement"}
+                    placeholder="E.G. INV-2026-001"
                     value={supplierInvoiceNo}
                     onChange={(e) => setSupplierInvoiceNo(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 font-mono uppercase"
+                    data-testid="purchase-invoice-no"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                 </div>
+
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Purchase Date <span className="text-rose-500">*</span>
+                    Invoice Date <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="date"
                     required
                     value={purchaseDate}
                     onChange={(e) => setPurchaseDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200"
+                    data-testid="purchase-invoice-date"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
                 </div>
+
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Truck / Vehicle No.
+                    Transporter Name
                   </label>
                   <div className="relative">
-                    <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
-                      placeholder="OD-02-..."
-                      value={vehicleNumber}
-                      onChange={(e) => setVehicleNumber(e.target.value)}
-                      className="w-full pl-8 pr-2.5 py-2 text-xs rounded-lg border border-slate-200 uppercase font-mono"
+                      placeholder="E.G. Blue Express / self"
+                      value={transporterName}
+                      onChange={(e) => setTransporterName(e.target.value)}
+                      data-testid="purchase-transporter-name"
+                      className="w-full pl-8 pr-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Vehicle No.
+                  </label>
+                  <div className="relative">
+                    <Truck className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="OD-02-AB-1234"
+                      value={vehicleNumber}
+                      onChange={(e) => setVehicleNumber(e.target.value)}
+                      data-testid="purchase-vehicle-no"
+                      className="w-full pl-8 pr-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white uppercase font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="col-span-2 lg:col-span-1">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Supplier Bill / Challan #
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="E.G. CH-8841"
+                    value={challanNumber}
+                    onChange={(e) => setChallanNumber(e.target.value)}
+                    data-testid="purchase-challan-no"
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-mono uppercase focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
                 </div>
               </div>
             </div>
 
             {/* Category Form Details */}
             {category === "cement" && (
-              <div className="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
-                    Cement Stock Inward Details
+              <div className="space-y-4">
+                {/* 3. Green-Tinted Card — CEMENT STOCK INWARD DETAILS */}
+                <div className="p-4 rounded-xl bg-emerald-50/40 border border-emerald-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+                      CEMENT STOCK INWARD DETAILS
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        data-testid="cement-current-stock-pill"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                          currentCementStockQty < 0
+                            ? "bg-rose-50 border-rose-300 text-rose-700"
+                            : "bg-emerald-100/80 border-emerald-300 text-emerald-800"
+                        }`}
+                      >
+                        {currentCementStockQty < 0 && (
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        )}
+                        <span>
+                          Current {cementType} Stock: {currentCementStockQty} Bags
+                        </span>
+                      </span>
+                      <span
+                        data-testid="cement-after-inward-pill"
+                        className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-700"
+                      >
+                        After Inward: {afterInwardCementStockQty} Bags
+                      </span>
+                    </div>
                   </div>
-                  {activeCementStock && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800">
-                      Current {cementType} Stock: {activeCementStock.available_stock} Bags
-                    </span>
-                  )}
+
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+                    <div>
+                      <div className="min-h-[24px] flex items-center justify-between gap-1 mb-1">
+                        <label className="text-xs font-bold text-slate-700">
+                          Cement Brand <span className="text-rose-500">*</span>
+                        </label>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setShowCementModal(true)}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 rounded transition-colors shrink-0"
+                          >
+                            <Settings2 className="w-3 h-3" />
+                            <span>Manage</span>
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        value={cementType}
+                        onChange={(e) => setCementType(e.target.value)}
+                        data-testid="cement-brand-select"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      >
+                        {cementBrands
+                          .filter((b) => b.isActive || b.name === cementType)
+                          .map((b) => (
+                            <option key={b.id} value={b.name}>
+                              {b.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="min-h-[24px] flex items-center text-xs font-bold text-slate-700 mb-1">
+                        Quantity Purchased (Bags) <span className="text-rose-500 ml-0.5">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        required
+                        placeholder="e.g. 200"
+                        value={cementBags}
+                        onChange={(e) => handleCementBagsChange(e.target.value)}
+                        data-testid="cement-qty-bags"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="min-h-[24px] flex items-center text-xs font-bold text-slate-700 mb-1">
+                        Purchase Cost per Bag (₹) <span className="text-rose-500 ml-0.5">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        required
+                        placeholder="e.g. 305"
+                        value={cementPurchaseRate}
+                        onChange={(e) => setCementPurchaseRate(e.target.value)}
+                        data-testid="cement-rate-per-bag"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="min-h-[24px] flex items-center text-xs font-bold text-slate-700 mb-1">
+                        Amount (₹)
+                      </label>
+                      <div
+                        data-testid="cement-amount-display"
+                        className="w-full px-3 py-2 text-xs rounded-lg border border-emerald-200 bg-white/80 font-mono font-black text-emerald-900 text-right"
+                      >
+                        {formatCurrency(cementSubtotal)}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-medium text-slate-700">
-                        Cement Brand <span className="text-rose-500">*</span>
-                      </label>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setShowCementModal(true)}
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded"
-                        >
-                          <Settings2 className="w-3 h-3" />
-                          <span>Manage</span>
-                        </button>
-                      )}
+                {/* 4. Warm-Amber/Beige-Tinted Card — LABOUR UNLOADING, STAFF & STOCK CHARGES */}
+                <div className="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-amber-950 uppercase tracking-wider">
+                      LABOUR UNLOADING, STAFF &amp; STOCK CHARGES
                     </div>
-                    <select
-                      value={cementType}
-                      onChange={(e) => setCementType(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold"
+                    <span
+                      data-testid="total-extra-charges-badge"
+                      className="px-3 py-1 rounded-full bg-amber-100 border border-amber-300 text-[11px] font-bold text-amber-950 font-mono"
                     >
-                      {cementBrands
-                        .filter((b) => b.isActive || b.name === cementType)
-                        .map((b) => (
-                          <option key={b.id} value={b.name}>
-                            {b.name}
-                          </option>
-                        ))}
-                    </select>
+                      Total Extra Charges: {formatCurrency(totalExtraCharges)}
+                    </span>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Quantity Purchased (Bags) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="any"
-                      required
-                      placeholder="e.g. 200"
-                      value={cementBags}
-                      onChange={(e) => setCementBags(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold"
-                    />
+                  {/* Row 1 — LABOUR UNLOADING */}
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-3 flex items-center md:h-9 text-xs font-extrabold text-amber-950 uppercase tracking-wide">
+                      LABOUR UNLOADING
+                    </div>
+                    <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Bags <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="0"
+                          value={labourBags}
+                          onChange={(e) => {
+                            setLabourBagsEdited(e.target.value !== "");
+                            setLabourBags(e.target.value);
+                          }}
+                          data-testid="labour-unloading-bags"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-amber-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Charges (₹) <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="e.g. 2.50"
+                          value={labourRate}
+                          onChange={(e) => setLabourRate(e.target.value)}
+                          data-testid="labour-unloading-rate"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-amber-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Amount (₹) <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          readOnly
+                          tabIndex={-1}
+                          value={formatCurrency(labourAmount)}
+                          data-testid="labour-unloading-amount"
+                          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-100 text-slate-900 font-mono font-bold text-right cursor-default"
+                        />
+                      </div>
+                    </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Purchase Cost per Bag (₹) <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      required
-                      placeholder="e.g. 305"
-                      value={cementPurchaseRate}
-                      onChange={(e) => setCementPurchaseRate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold"
-                    />
+                  {/* Subtle Divider */}
+                  <div className="border-t border-amber-200/80 pt-3.5">
+                    {/* Row 2 — STAFF & STOCK CHARGES */}
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                      <div className="md:col-span-3 flex items-center md:h-9 text-xs font-extrabold text-amber-950 uppercase tracking-wide">
+                        STAFF &amp; STOCK CHARGES
+                      </div>
+                      <div className="md:col-span-9 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Bags <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="0"
+                            value={staffBags}
+                            onChange={(e) => {
+                              setStaffBagsEdited(e.target.value !== "");
+                              setStaffBags(e.target.value);
+                            }}
+                            data-testid="staff-stock-bags"
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-amber-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Charges (₹) <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="e.g. 2.50"
+                            value={staffRate}
+                            onChange={(e) => setStaffRate(e.target.value)}
+                            data-testid="staff-stock-rate"
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-amber-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Amount (₹) <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            readOnly
+                            tabIndex={-1}
+                            value={formatCurrency(staffAmount)}
+                            data-testid="staff-stock-amount"
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-100 text-slate-900 font-mono font-bold text-right cursor-default"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
+                </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Freight / Unloading (₹)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      placeholder="0.00"
-                      value={freightAmount}
-                      onChange={(e) => setFreightAmount(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white"
-                    />
+                {/* 5. Dark-Navy Summary Card — TOTAL AMOUNTS */}
+                <div
+                  data-testid="cement-total-amounts-card"
+                  className="p-4 sm:p-5 rounded-xl bg-slate-900 text-white space-y-3"
+                >
+                  <div className="text-xs font-extrabold uppercase tracking-wider text-white">
+                    TOTAL AMOUNTS
+                  </div>
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1">
+                      <div>
+                        <div className="text-[11px] text-slate-300 font-medium">Cement Amount</div>
+                        <div
+                          data-testid="summary-cement-amount"
+                          className="text-base sm:text-lg font-black text-white font-mono mt-0.5"
+                        >
+                          {formatCurrency(cementSubtotal)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-300 font-medium">Labour Unloading</div>
+                        <div
+                          data-testid="summary-labour-amount"
+                          className="text-base sm:text-lg font-black text-white font-mono mt-0.5"
+                        >
+                          {formatCurrency(labourAmount)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-300 font-medium">Staff &amp; Stock Charges</div>
+                        <div
+                          data-testid="summary-staff-amount"
+                          className="text-base sm:text-lg font-black text-white font-mono mt-0.5"
+                        >
+                          {formatCurrency(staffAmount)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-t lg:border-t-0 lg:border-l border-slate-700 pt-3 lg:pt-0 lg:pl-6 text-left lg:text-right shrink-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                        GRAND TOTAL AMOUNT
+                      </div>
+                      <div
+                        data-testid="summary-grand-total"
+                        className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono mt-0.5"
+                      >
+                        {formatCurrency(currentTotal)}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1256,7 +1588,12 @@ export default function CreatePurchaseBillPage() {
                 </div>
                 <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">
                   <span>Items Subtotal: <strong className="text-white">{formatCurrency(itemsSubtotal)}</strong></span>
-                  {freight > 0 && <span>• Freight: <strong className="text-white">{formatCurrency(freight)}</strong></span>}
+                  {freight > 0 && (
+                    <span>
+                      • {category === "cement" ? "Labour & Staff" : "Freight"}:{" "}
+                      <strong className="text-white">{formatCurrency(freight)}</strong>
+                    </span>
+                  )}
                 </div>
                 {!selectedSupplierId && (
                   <span className="text-[11px] text-amber-300 font-medium block">
@@ -1274,6 +1611,7 @@ export default function CreatePurchaseBillPage() {
                 </Link>
                 <button
                   type="submit"
+                  data-testid="submit-purchase-bill-btn"
                   disabled={!selectedSupplierId || currentTotal <= 0}
                   className="flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-lg text-xs font-bold shadow-md transition-colors"
                 >

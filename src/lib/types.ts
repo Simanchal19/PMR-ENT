@@ -427,9 +427,18 @@ export interface PurchaseBill {
   supplier_id: string;
   supplier_name: string;
   supplier_gstin?: string;          // Supplier's GSTIN
+  dispatch_plant_address?: string;  // Cement dispatch / factory plant address
+  transporter_name?: string;        // Transporter / carrier name
+  challan_number?: string;          // Supplier bill / challan #
   vehicle_number?: string;
   subtotal: number;                 // Taxable Goods Subtotal
-  freight_amount: number;           // Freight / Transport Charges
+  freight_amount: number;           // Freight / Transport / Extra Unloading Charges
+  labour_unloading_bags?: number;
+  labour_unloading_rate?: number;
+  labour_unloading_amount?: number;
+  staff_stock_bags?: number;
+  staff_stock_rate?: number;
+  staff_stock_amount?: number;
   tax_type?: 'intra_state' | 'inter_state'; // intra_state (CGST + SGST) or inter_state (IGST)
   gst_rate?: number;                // Total GST % (e.g. 28, 18, 12, 5, 0)
   cgst_rate?: number;               // CGST % (e.g. 14, 9, 6, 2.5, 0)

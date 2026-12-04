@@ -3688,12 +3688,21 @@ export function createPurchaseBill(data: {
   supplier_name: string;
   supplier_invoice_number?: string;
   supplier_gstin?: string;
+  dispatch_plant_address?: string;
+  transporter_name?: string;
+  challan_number?: string;
   bill_category: BillCategory;
   purchase_date: string;
   due_date?: string;
   vehicle_number?: string;
   subtotal: number;
   freight_amount?: number;
+  labour_unloading_bags?: number;
+  labour_unloading_rate?: number;
+  labour_unloading_amount?: number;
+  staff_stock_bags?: number;
+  staff_stock_rate?: number;
+  staff_stock_amount?: number;
   tax_type?: 'intra_state' | 'inter_state';
   gst_rate?: number;
   cgst_rate?: number;
@@ -3772,9 +3781,18 @@ export function createPurchaseBill(data: {
     supplier_id: data.supplier_id,
     supplier_name: data.supplier_name,
     supplier_gstin: data.supplier_gstin?.trim() || "",
+    dispatch_plant_address: data.dispatch_plant_address?.trim() || "",
+    transporter_name: data.transporter_name?.trim() || "",
+    challan_number: data.challan_number?.trim().toUpperCase() || "",
     vehicle_number: data.vehicle_number?.trim().toUpperCase() || "",
     subtotal: subtotal || totalAmount,
     freight_amount: freight,
+    labour_unloading_bags: data.labour_unloading_bags !== undefined ? Number(data.labour_unloading_bags) || 0 : undefined,
+    labour_unloading_rate: data.labour_unloading_rate !== undefined ? Number(data.labour_unloading_rate) || 0 : undefined,
+    labour_unloading_amount: data.labour_unloading_amount !== undefined ? Number(data.labour_unloading_amount) || 0 : undefined,
+    staff_stock_bags: data.staff_stock_bags !== undefined ? Number(data.staff_stock_bags) || 0 : undefined,
+    staff_stock_rate: data.staff_stock_rate !== undefined ? Number(data.staff_stock_rate) || 0 : undefined,
+    staff_stock_amount: data.staff_stock_amount !== undefined ? Number(data.staff_stock_amount) || 0 : undefined,
     tax_type: taxType,
     gst_rate: gstRate,
     cgst_rate: cgstRate,

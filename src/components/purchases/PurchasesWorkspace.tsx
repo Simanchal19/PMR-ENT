@@ -1330,11 +1330,23 @@ export default function PurchasesWorkspace({
                 </div>
               </div>
 
-              <div className="flex justify-between">
+              <div className="flex flex-wrap justify-between gap-2">
                 <div>
-                  <span className="text-slate-400">SUPPLIER BILL:</span>{" "}
+                  <span className="text-slate-400">INVOICE NO:</span>{" "}
                   <strong>{selectedBill.supplier_invoice_number || "—"}</strong>
                 </div>
+                {selectedBill.challan_number && (
+                  <div>
+                    <span className="text-slate-400">CHALLAN:</span>{" "}
+                    <strong>{selectedBill.challan_number}</strong>
+                  </div>
+                )}
+                {selectedBill.transporter_name && (
+                  <div>
+                    <span className="text-slate-400">TRANSPORTER:</span>{" "}
+                    <strong>{selectedBill.transporter_name}</strong>
+                  </div>
+                )}
                 {selectedBill.vehicle_number && (
                   <div>
                     <span className="text-slate-400">VEHICLE:</span>{" "}
@@ -1343,7 +1355,7 @@ export default function PurchasesWorkspace({
                 )}
               </div>
 
-              <div className="border-t border-b border-slate-200 py-2">
+              <div className="border-t border-b border-slate-200 py-2 space-y-1">
                 <span className="text-slate-400">SUPPLIER / VENDOR:</span>
                 <div className="flex justify-between items-center">
                   <div className="font-bold text-slate-900 text-sm">{selectedBill.supplier_name}</div>
@@ -1353,6 +1365,11 @@ export default function PurchasesWorkspace({
                     </div>
                   )}
                 </div>
+                {selectedBill.dispatch_plant_address && (
+                  <div className="text-[11px] text-slate-600">
+                    Dispatch Plant: <span className="font-semibold">{selectedBill.dispatch_plant_address}</span>
+                  </div>
+                )}
               </div>
 
               <table className="w-full text-left">
@@ -1404,12 +1421,33 @@ export default function PurchasesWorkspace({
                   </div>
                 ) : null}
 
-                {selectedBill.freight_amount > 0 && (
+                {(selectedBill.labour_unloading_amount || 0) > 0 && (
                   <div className="flex justify-between text-slate-600">
-                    <span>Freight / Unloading Charges:</span>
-                    <span className="font-bold">{formatCurrency(selectedBill.freight_amount)}</span>
+                    <span>
+                      Labour Unloading ({selectedBill.labour_unloading_bags || 0} Bags @{" "}
+                      {formatCurrency(selectedBill.labour_unloading_rate || 0)}):
+                    </span>
+                    <span className="font-bold">{formatCurrency(selectedBill.labour_unloading_amount || 0)}</span>
                   </div>
                 )}
+
+                {(selectedBill.staff_stock_amount || 0) > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>
+                      Staff &amp; Stock Charges ({selectedBill.staff_stock_bags || 0} Bags @{" "}
+                      {formatCurrency(selectedBill.staff_stock_rate || 0)}):
+                    </span>
+                    <span className="font-bold">{formatCurrency(selectedBill.staff_stock_amount || 0)}</span>
+                  </div>
+                )}
+
+                {selectedBill.freight_amount > 0 &&
+                  !(selectedBill.labour_unloading_amount || selectedBill.staff_stock_amount) && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>Freight / Unloading Charges:</span>
+                      <span className="font-bold">{formatCurrency(selectedBill.freight_amount)}</span>
+                    </div>
+                  )}
               </div>
 
               <div className="border-t-2 border-slate-900 pt-2 flex justify-between items-center text-sm font-black">
