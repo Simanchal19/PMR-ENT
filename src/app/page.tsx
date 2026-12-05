@@ -402,24 +402,24 @@ export default function DashboardPage() {
 
       {/* 9 Bill Categories Quick Access Grid (Prominently at the top of the dashboard) */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider shrink-0">
               Bill Categories
             </h2>
-            <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">
-              9 Active Categories · Click to create bill
+            <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full truncate">
+              9 Active<span className="hidden sm:inline"> Categories · Click to create bill</span>
             </span>
           </div>
           <Link
             href="/sales"
-            className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition-colors"
+            className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 transition-colors whitespace-nowrap shrink-0"
           >
             Sales Register →
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 xl:gap-4">
           {DASHBOARD_CATEGORIES.map((c) => {
             const Icon = c.icon;
             const salesAmount = sales[c.id] || 0;
@@ -697,7 +697,7 @@ export default function DashboardPage() {
             Direct shortcuts to standard ERP ledgers
           </span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 xl:gap-3">
           <Link
             href="/sales/new?category=cement"
             className="flex items-center gap-2 p-2 sm:p-2.5 min-h-[44px] rounded-lg border border-emerald-200/80 bg-emerald-50/50 hover:bg-emerald-50 text-emerald-900 transition-all active:scale-[0.98] group"
@@ -884,7 +884,7 @@ export default function DashboardPage() {
             </div>
 
             {hasTrendActivity ? (
-              <div className="h-[230px] sm:h-64 w-full">
+              <div className="h-[230px] sm:h-64 xl:h-72 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={trendData} margin={{ top: 6, right: 8, left: -12, bottom: 0 }}>
                     <defs>

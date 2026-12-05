@@ -448,7 +448,7 @@ export default function CreatePurchaseBillPage() {
   const activeRodStock = rodStockMap[rodSize.toLowerCase()];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="w-full mx-auto space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between pb-2 border-b border-slate-200">
         <div className="flex items-center gap-3">
@@ -814,7 +814,7 @@ export default function CreatePurchaseBillPage() {
               <div className="text-xs font-bold text-blue-900 uppercase tracking-wider">
                 GST TAX INVOICE DETAILS
               </div>
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Invoice No. {category === "cement" && <span className="text-rose-500">*</span>}

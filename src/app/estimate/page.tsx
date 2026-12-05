@@ -312,7 +312,7 @@ export default function EstimatePage() {
   };
 
   return (
-    <div className="space-y-5 sm:space-y-6 max-w-6xl mx-auto pb-28 md:pb-12">
+    <div className="space-y-5 sm:space-y-6 w-full mx-auto pb-28 md:pb-12">
       {/* 1. Header & Title Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-3 border-b border-slate-200">
         <div>

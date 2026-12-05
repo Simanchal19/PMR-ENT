@@ -1126,7 +1126,7 @@ export default function CustomersPage() {
                   </div>
                 ) : (
                 /* Dedicated Allocations & Outstanding Bills Management View (Requirement 1, 2, 3, 4, 11, 12) */
-                <div className="max-w-4xl w-full space-y-4 text-xs pb-6">
+                <div className="w-full space-y-4 text-xs pb-6">
                   {/* Summary Metric Header */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">

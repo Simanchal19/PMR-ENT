@@ -61,7 +61,7 @@ export default function Header() {
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-2xs no-print">
       {/* Desktop Header (1024px and above) */}
-      <div className="hidden lg:flex h-16 px-6 items-center justify-between">
+      <div className="hidden lg:flex h-16 px-6 xl:px-8 2xl:px-10 max-w-[1920px] w-full mx-auto items-center justify-between">
         {/* Left: Organization Title */}
         <div className="flex items-center gap-4 min-w-0">
           <div className="min-w-0">

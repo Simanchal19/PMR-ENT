@@ -208,7 +208,7 @@ export default function SettingsPage() {
   const activeSectionMeta = SETTINGS_SECTIONS.find((s) => s.id === activeSection)!;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="w-full mx-auto space-y-5">
       {/* Top Page Header */}
       <div className="pb-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -272,7 +272,7 @@ export default function SettingsPage() {
       {/* Enterprise Two-Pane Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Desktop Settings Navigation Sidebar (lg+) */}
-        <aside className="hidden lg:block lg:col-span-3 space-y-4 sticky top-4">
+        <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 2xl:col-span-2 space-y-4 sticky top-20">
           <nav
             aria-label="Settings sections"
             className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-2 space-y-1"
@@ -368,7 +368,7 @@ export default function SettingsPage() {
         </aside>
 
         {/* Main Content Area: Displays only the selected settings section */}
-        <main className="lg:col-span-9 min-w-0 space-y-5">
+        <div className="lg:col-span-8 xl:col-span-9 2xl:col-span-10 min-w-0 space-y-5">
           {/* Active Section Breadcrumb Strip (subtle orientation on mobile & desktop) */}
           <div className="flex items-center justify-between px-1 text-xs text-slate-500 lg:hidden">
             <span className="font-bold text-slate-800 flex items-center gap-1.5">
@@ -757,7 +757,7 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
-        </main>
+        </div>
       </div>
     </div>
   );

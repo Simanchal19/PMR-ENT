@@ -28,7 +28,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         <Header />
-        <main className="flex-1 p-3.5 sm:p-6 md:p-8 max-w-[1440px] w-full mx-auto overflow-x-clip">
+        <main className="flex-1 p-3.5 sm:p-5 lg:px-6 lg:py-6 xl:px-8 xl:py-7 2xl:px-10 2xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-clip">
           {children}
         </main>
       </div>

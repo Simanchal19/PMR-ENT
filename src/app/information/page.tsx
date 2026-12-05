@@ -100,7 +100,7 @@ export default function CompanyInformationPage() {
   const previewTagline = tagline.trim() || "Building Materials, Cement, Steel & Electricals ERP";
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5">
+    <div className="w-full mx-auto space-y-5">
       {/* Page Title Bar */}
       <div className="pb-3 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>

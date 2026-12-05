@@ -948,22 +948,9 @@ export default function PurchasesWorkspace({
                   <th className="py-3 px-4 text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-xs">
-                {filteredBills.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 space-y-2">
-                      <div>No purchase bills recorded yet.</div>
-                      <Link
-                        href="/purchases/new"
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold"
-                      >
-                        <PlusCircle className="w-3.5 h-3.5" />
-                        <span>Record First Purchase Bill</span>
-                      </Link>
-                    </td>
-                  </tr>
-                ) : (
-                  filteredBills.map((bill) => (
+              {filteredBills.length > 0 && (
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {filteredBills.map((bill) => (
                     <tr key={bill.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-blue-600">
                         {bill.purchase_number}
@@ -1041,11 +1028,23 @@ export default function PurchasesWorkspace({
                         </button>
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
+                  ))}
+                </tbody>
+              )}
             </table>
           </div>
+          {filteredBills.length === 0 && (
+            <div className="py-12 px-4 text-center text-slate-400 space-y-2.5 text-xs border-t border-slate-100">
+              <div>No purchase bills recorded yet.</div>
+              <Link
+                href="/purchases/new"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-colors"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Record First Purchase Bill</span>
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -1183,15 +1182,9 @@ export default function PurchasesWorkspace({
                   <th className="py-3 px-4 text-center">Allocate</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 text-xs">
-                {filteredPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400">
-                      No supplier payments recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredPayments.map((pay) => (
+              {filteredPayments.length > 0 && (
+                <tbody className="divide-y divide-slate-200 text-xs">
+                  {filteredPayments.map((pay) => (
                     <tr key={pay.id} className="hover:bg-slate-50/80">
                       <td className="py-3 px-4 font-mono font-bold text-emerald-700">
                         {pay.voucher_number}
@@ -1229,11 +1222,16 @@ export default function PurchasesWorkspace({
                         )}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
+                  ))}
+                </tbody>
+              )}
             </table>
           </div>
+          {filteredPayments.length === 0 && (
+            <div className="py-12 px-4 text-center text-slate-400 text-xs border-t border-slate-100">
+              No supplier payments recorded yet.
+            </div>
+          )}
         </div>
       )}
 
@@ -1864,7 +1862,7 @@ export default function PurchasesWorkspace({
                 </div>
               ) : (
                 /* Sub-Tab B: Supplier Payment Allocations */
-                <div className="bg-white rounded-2xl border border-slate-200 p-5 max-w-4xl mx-auto space-y-6">
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 w-full space-y-6">
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm">
                       1. Unallocated Supplier Payments (Available to Link)
