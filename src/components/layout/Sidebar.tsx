@@ -24,7 +24,8 @@ import {
   Building2,
   Award,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  CalendarDays
 } from "lucide-react";
 import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
@@ -199,10 +200,11 @@ export default function Sidebar() {
 
   const renderNavigation = (isCollapsedRail: boolean, closeMobileOnNav: boolean) => {
     const isDashActive = isNavItemActive("/");
+    const isDailyRecordsActive = isNavItemActive("/daily-records");
     return (
       <nav className={`flex-1 py-2.5 space-y-2 overflow-y-auto ${isCollapsedRail ? "px-2" : "px-3"}`}>
         {/* OVERVIEW — Always directly accessible */}
-        <div>
+        <div className="space-y-0.5">
           {!isCollapsedRail && (
             <div className="px-2.5 pb-1 text-[10px] font-extrabold tracking-wider text-slate-400 uppercase">
               Overview
@@ -223,6 +225,24 @@ export default function Sidebar() {
             <div className="flex items-center gap-2.5 min-w-0">
               <LayoutDashboard className={`w-4 h-4 shrink-0 ${isDashActive ? "text-white" : "text-slate-400"}`} />
               {!isCollapsedRail && <span className="truncate">Dashboard</span>}
+            </div>
+          </Link>
+          <Link
+            href="/daily-records"
+            title="Daily Records"
+            onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
+            data-testid="nav-daily-records"
+            className={`flex items-center ${
+              isCollapsedRail ? "justify-center px-0 py-2.5" : "justify-between px-3 py-2"
+            } rounded-lg text-xs font-medium transition-colors ${
+              isDailyRecordsActive
+                ? "bg-blue-600 text-white shadow-sm font-semibold"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CalendarDays className={`w-4 h-4 shrink-0 ${isDailyRecordsActive ? "text-white" : "text-slate-400"}`} />
+              {!isCollapsedRail && <span className="truncate">Daily Records</span>}
             </div>
           </Link>
         </div>

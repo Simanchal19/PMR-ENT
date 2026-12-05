@@ -995,6 +995,7 @@ export default function PaymentsPage() {
                         <input
                           type="date"
                           required
+                          max={getTodayDateString()}
                           value={payDate}
                           onChange={(e) => setPayDate(e.target.value)}
                           className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold"

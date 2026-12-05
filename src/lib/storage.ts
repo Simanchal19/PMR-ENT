@@ -1,5 +1,6 @@
 import seedData from "../data/seedData.json";
 import { getCategoryConfig } from "./utils";
+import { assertValidTransactionDate, validateTransactionDate } from "./dateUtils";
 import { 
   Customer, 
   Bill, 
@@ -331,11 +332,15 @@ export function createSalesReturn(
   input: Omit<SalesReturn, "id" | "created_at">,
   actor?: string
 ): SalesReturn {
+  const validReturnDate = assertValidTransactionDate(input.return_date, {
+    label: "Sales Return Date",
+  });
   const returns = getReturns();
   const customers = getCustomers();
 
   const ret: SalesReturn = {
     ...input,
+    return_date: validReturnDate,
     id: `ret-${Date.now()}`,
     created_at: new Date().toISOString(),
   };
@@ -376,12 +381,19 @@ export function updateSalesReturn(
   }
 
   const existing = returns[idx];
+  const dateCheck = validateTransactionDate(updatedFields.return_date, {
+    label: "Sales Return Date",
+  });
+  if (!dateCheck.ok) {
+    return { success: false, error: dateCheck.error };
+  }
   const wasApproved = isApprovedReturn(existing);
   const oldAmt = wasApproved ? Number(existing.amount) || 0 : 0;
 
   const updated: SalesReturn = {
     ...existing,
     ...updatedFields,
+    return_date: dateCheck.ymd,
     id: existing.id,
     return_number: existing.return_number,
     created_at: existing.created_at,
@@ -1214,12 +1226,16 @@ export function calculateDashboardMetrics(dateFilter?: DateRange): DashboardMetr
  * Add a new bill with atomic customer ledger balance adjustment
  */
 export function createBill(newBill: Omit<Bill, "id" | "created_at">): Bill {
+  const validBillDate = assertValidTransactionDate(newBill.bill_date, {
+    label: "Bill Date",
+  });
   const bills = getBills();
   const customers = getCustomers();
 
   const billId = `bill-${Date.now()}`;
   const bill: Bill = {
     ...newBill,
+    bill_date: validBillDate,
     id: billId,
     created_at: new Date().toISOString()
   };
@@ -1261,6 +1277,12 @@ export function updateBill(
   if (existing.status === "voided") {
     return { success: false, error: "Cannot edit a voided invoice." };
   }
+  const dateCheck = validateTransactionDate(updatedFields.bill_date, {
+    label: "Bill Date",
+  });
+  if (!dateCheck.ok) {
+    return { success: false, error: dateCheck.error };
+  }
 
   const allPayments = getPayments().filter(p => p.status === "posted");
   const allReturns = getReturns().filter(r => isApprovedReturn(r));
@@ -1299,6 +1321,7 @@ export function updateBill(
   const updatedBill: Bill = {
     ...existing,
     ...updatedFields,
+    bill_date: dateCheck.ymd,
     id: existing.id,
     bill_number: existing.bill_number,
     payment_status: newPaymentStatus,
@@ -1490,6 +1513,9 @@ export function recordPayment(paymentData: {
   entries?: Omit<PaymentEntry, "id" | "receipt_id">[];
   allocations?: { bill_id: string; bill_number: string; allocated_amount: number }[];
 }): Payment {
+  const validPayDate = assertValidTransactionDate(paymentData.payment_date, {
+    label: "Payment Date",
+  });
   const payments = getPayments();
   const bills = getBills();
   const customers = getCustomers();
@@ -1552,7 +1578,7 @@ export function recordPayment(paymentData: {
   const payment: Payment = {
     id: paymentId,
     receipt_number: receiptNo,
-    payment_date: paymentData.payment_date,
+    payment_date: validPayDate,
     customer_id: paymentData.customer_id,
     customer_name: paymentData.customer_name,
     amount: paymentData.amount,
@@ -3723,9 +3749,12 @@ export function createPurchaseBill(data: {
   payment_mode?: PaymentMode;
   payment_reference?: string;
 }): PurchaseBill {
+  const validPurchaseDate = assertValidTransactionDate(data.purchase_date, {
+    label: "Purchase Invoice Date",
+  });
   const bills = getPurchaseBills();
   const nextSeq = bills.length + 1;
-  const year = (data.purchase_date || "2026").slice(0, 4);
+  const year = validPurchaseDate.slice(0, 4);
   const catPrefix = getCategoryConfig(data.bill_category).purchasePrefix || "PUR";
   const purchaseNumber = `${catPrefix}-${year}-${String(nextSeq).padStart(3, "0")}`;
 
@@ -3776,7 +3805,7 @@ export function createPurchaseBill(data: {
     purchase_number: purchaseNumber,
     supplier_invoice_number: data.supplier_invoice_number?.trim() || purchaseNumber,
     bill_category: data.bill_category,
-    purchase_date: data.purchase_date,
+    purchase_date: validPurchaseDate,
     due_date: data.due_date || null,
     supplier_id: data.supplier_id,
     supplier_name: data.supplier_name,
@@ -3858,9 +3887,12 @@ export function recordSupplierPayment(data: {
   notes?: string;
   direct_bill_id?: string;
 }): SupplierPayment {
+  const validPayDate = assertValidTransactionDate(data.payment_date, {
+    label: "Supplier Payment Date",
+  });
   const payments = getSupplierPayments();
   const nextSeq = payments.length + 1;
-  const year = (data.payment_date || "2026").slice(0, 4);
+  const year = validPayDate.slice(0, 4);
   const voucherNo = `SPAY-${year}-${String(nextSeq).padStart(3, "0")}`;
   const payId = `spay-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const payAmount = Number(data.amount) || 0;
@@ -3898,7 +3930,7 @@ export function recordSupplierPayment(data: {
   const newPay: SupplierPayment = {
     id: payId,
     voucher_number: voucherNo,
-    payment_date: data.payment_date,
+    payment_date: validPayDate,
     supplier_id: data.supplier_id,
     supplier_name: data.supplier_name,
     amount: payAmount,
@@ -4164,9 +4196,12 @@ export function createPurchaseReturn(data: {
   amount: number;
   reason?: string;
 }): PurchaseReturn {
+  const validReturnDate = assertValidTransactionDate(data.return_date, {
+    label: "Purchase Return Date",
+  });
   const returns = getPurchaseReturns();
   const nextSeq = returns.length + 1;
-  const year = (data.return_date || "2026").slice(0, 4);
+  const year = validReturnDate.slice(0, 4);
   const dnNumber = `DN-${year}-${String(nextSeq).padStart(3, "0")}`;
 
   const newRet: PurchaseReturn = {
@@ -4176,7 +4211,7 @@ export function createPurchaseReturn(data: {
     purchase_number: data.purchase_number,
     supplier_id: data.supplier_id,
     supplier_name: data.supplier_name,
-    return_date: data.return_date,
+    return_date: validReturnDate,
     item_type: data.item_type,
     brand_or_size: data.brand_or_size?.trim() || "",
     qty: Number(data.qty) || 0,

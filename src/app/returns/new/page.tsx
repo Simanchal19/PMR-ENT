@@ -58,6 +58,7 @@ import {
   BILL_CATEGORIES,
   getCategoryConfig,
 } from "@/lib/utils";
+import { validateTransactionDate } from "@/lib/dateUtils";
 
 const CATEGORY_ICONS: Record<BillCategory, any> = {
   mix: Layers,
@@ -727,6 +728,12 @@ export default function CreateSalesReturnPage() {
       return;
     }
 
+    const retDateCheck = validateTransactionDate(returnDate, { label: "Sales Return Date" });
+    if (!retDateCheck.ok) {
+      alert(retDateCheck.error);
+      return;
+    }
+
     const retNumber = generateSalesReturnNumber(category, getReturns());
     const created = createSalesReturn(
       {
@@ -736,7 +743,7 @@ export default function CreateSalesReturnPage() {
         return_category: category,
         customer_id: cust.id,
         customer_name: cust.name,
-        return_date: returnDate,
+        return_date: retDateCheck.ymd,
         item_type: legacyItemType,
         subtotal: goodsSubtotal,
         labour_amount: labourVal,
@@ -996,6 +1003,7 @@ export default function CreateSalesReturnPage() {
                 <input
                   type="date"
                   required
+                  max={getTodayDateString()}
                   value={returnDate}
                   onChange={(e) => setReturnDate(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"

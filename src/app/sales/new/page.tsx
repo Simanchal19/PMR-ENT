@@ -17,6 +17,7 @@ import {
 } from "@/lib/storage";
 import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary } from "@/lib/types";
 import { formatCurrency, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { validateTransactionDate } from "@/lib/dateUtils";
 import { getClientSession } from "@/lib/auth";
 import { 
   ArrowLeft, 
@@ -1034,10 +1035,16 @@ export default function CreateBillPage() {
       return;
     }
 
+    const billDateCheck = validateTransactionDate(billDate, { label: "Bill Date" });
+    if (!billDateCheck.ok) {
+      alert(billDateCheck.error);
+      return;
+    }
+
     const created = createBill({
       bill_number: billNumber,
       bill_category: category,
-      bill_date: billDate,
+      bill_date: billDateCheck.ymd,
       customer_id: cust.id,
       customer_name: cust.name,
       subtotal: goodsSubtotal,
@@ -1381,6 +1388,7 @@ export default function CreateBillPage() {
                   <input
                     type="date"
                     required
+                    max={getTodayDateString()}
                     value={billDate}
                     onChange={(e) => setBillDate(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"

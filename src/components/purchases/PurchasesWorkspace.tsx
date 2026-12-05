@@ -2096,6 +2096,7 @@ export default function PurchasesWorkspace({
                   <input
                     type="date"
                     required
+                    max={getTodayDateString()}
                     value={payDate}
                     onChange={(e) => setPayDate(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200"
@@ -2316,6 +2317,7 @@ export default function PurchasesWorkspace({
                   <input
                     type="date"
                     required
+                    max={getTodayDateString()}
                     value={retDate}
                     onChange={(e) => setRetDate(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200"

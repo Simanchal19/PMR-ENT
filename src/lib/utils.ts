@@ -1,5 +1,6 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { formatDisplayDate, getTodayYMD } from "./dateUtils";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -36,36 +37,14 @@ export function formatCurrency(amount: number | null | undefined, includeSymbol:
  * Format date strictly as DD-MM-YYYY in Asia/Kolkata timezone
  */
 export function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr || dateStr === "null" || dateStr === "undefined") {
-    return "Not Specified";
-  }
-
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) {
-      // If it's already in DD-MM-YYYY or text
-      return dateStr;
-    }
-    
-    // Using Asia/Kolkata format
-    const day = String(d.getDate()).padStart(2, '0');
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const year = d.getFullYear();
-    return `${day}-${month}-${year}`;
-  } catch {
-    return dateStr;
-  }
+  return formatDisplayDate(dateStr, "Not Specified");
 }
 
 /**
  * Get current date string formatted as YYYY-MM-DD for form date inputs in Asia/Kolkata
  */
 export function getTodayDateString(): string {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getTodayYMD();
 }
 
 import { BillCategory } from "./types";

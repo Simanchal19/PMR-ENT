@@ -13,6 +13,7 @@ import {
   calculateInventoryStock,
   getStoredUserRole,
 } from "@/lib/storage";
+import { validateTransactionDate } from "@/lib/dateUtils";
 import {
   Supplier,
   BillCategory,
@@ -310,6 +311,12 @@ export default function CreatePurchaseBillPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSupplier || currentTotal <= 0) return;
+
+    const dateCheck = validateTransactionDate(purchaseDate, { label: "Purchase Invoice Date" });
+    if (!dateCheck.ok) {
+      alert(dateCheck.error);
+      return;
+    }
 
     const paidNow =
       settlementType === "full"
@@ -837,6 +844,7 @@ export default function CreatePurchaseBillPage() {
                   <input
                     type="date"
                     required
+                    max={getTodayDateString()}
                     value={purchaseDate}
                     onChange={(e) => setPurchaseDate(e.target.value)}
                     data-testid="purchase-invoice-date"
