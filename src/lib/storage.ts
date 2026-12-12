@@ -555,7 +555,16 @@ export function isPaymentEntryPending(
  * Legacy receipts without `entries` are wrapped dynamically as one confirmed entry
  * to guarantee full backward compatibility without mutating historical data.
  */
-export function getNormalizedPaymentEntries(p: Payment): PaymentEntry[] {
+export function getNormalizedPaymentEntries(p: {
+  id: string;
+  payment_mode: PaymentMode;
+  amount: number;
+  payment_date?: string | null;
+  reference_number?: string;
+  notes?: string;
+  entries?: PaymentEntry[];
+  created_at?: string;
+}): PaymentEntry[] {
   if (Array.isArray(p.entries) && p.entries.length > 0) {
     return p.entries;
   }
@@ -576,7 +585,11 @@ export function getNormalizedPaymentEntries(p: Payment): PaymentEntry[] {
   ];
 }
 
-export function getPaymentConfirmedAmount(p: Payment): number {
+export function getPaymentConfirmedAmount(p: {
+  status: string;
+  amount: number;
+  entries?: PaymentEntry[];
+}): number {
   if (p.status !== "posted") return 0;
   if (!Array.isArray(p.entries) || p.entries.length === 0) {
     return p.amount || 0;
@@ -586,12 +599,22 @@ export function getPaymentConfirmedAmount(p: Payment): number {
   ) / 100;
 }
 
-export function getPaymentPendingAmount(p: Payment): number {
+export function getPaymentPendingAmount(p: {
+  status: string;
+  entries?: PaymentEntry[];
+}): number {
   if (p.status !== "posted" || !Array.isArray(p.entries) || p.entries.length === 0) return 0;
   return Math.round(
     p.entries.reduce((sum, e) => (isPaymentEntryPending(e) ? sum + (Number(e.amount) || 0) : sum), 0) * 100
   ) / 100;
 }
+
+export const getNormalizedSupplierPaymentEntries = (p: SupplierPayment): PaymentEntry[] =>
+  getNormalizedPaymentEntries(p);
+export const getSupplierPaymentConfirmedAmount = (p: SupplierPayment): number =>
+  getPaymentConfirmedAmount(p);
+export const getSupplierPaymentPendingAmount = (p: SupplierPayment): number =>
+  getPaymentPendingAmount(p);
 
 export type CollectionBucket = "cash" | "upi" | "bank" | "other";
 
@@ -3556,7 +3579,7 @@ export function reconcileAllSuppliers(): Supplier[] {
       .reduce((acc, b) => acc + (b.total_amount || 0), 0);
     const totalPaid = sPayments
       .filter(p => p.supplier_id === s.id || p.supplier_name.toUpperCase() === s.name.toUpperCase())
-      .reduce((acc, p) => acc + (p.amount || 0), 0);
+      .reduce((acc, p) => acc + getSupplierPaymentConfirmedAmount(p), 0);
     const totalReturns = pReturns
       .filter(r => r.supplier_id === s.id || r.supplier_name.toUpperCase() === s.name.toUpperCase())
       .reduce((acc, r) => acc + (r.amount || 0), 0);
@@ -3748,6 +3771,7 @@ export function createPurchaseBill(data: {
   paid_amount?: number;
   payment_mode?: PaymentMode;
   payment_reference?: string;
+  payment_entries?: Omit<PaymentEntry, "id" | "receipt_id">[];
 }): PurchaseBill {
   const validPurchaseDate = assertValidTransactionDate(data.purchase_date, {
     label: "Purchase Invoice Date",
@@ -3860,21 +3884,87 @@ export function createPurchaseBill(data: {
 
   // If paid immediately (full or partial), record supplier payment and link allocation
   if (paidNow > MONEY_EPSILON) {
-    recordSupplierPayment({
+    const supPay = recordSupplierPayment({
       supplier_id: data.supplier_id,
       supplier_name: data.supplier_name,
-      payment_date: data.purchase_date,
+      payment_date: validPurchaseDate,
       amount: paidNow,
       payment_mode: data.payment_mode || "CASH",
       reference_number: data.payment_reference || `Settled with ${purchaseNumber}`,
       notes: `Immediate payment against Purchase Bill #${purchaseNumber}`,
       direct_bill_id: billId,
+      entries: data.payment_entries,
     });
+    const postPayInfo = getPurchaseBillSettlementInfo(billId);
+    if (postPayInfo.payment_status !== newBill.payment_status) {
+      newBill.payment_status = postPayInfo.payment_status;
+      const latestBills = getPurchaseBills();
+      const idx = latestBills.findIndex((b) => b.id === billId);
+      if (idx >= 0) {
+        latestBills[idx].payment_status = postPayInfo.payment_status;
+        savePurchaseBills(latestBills);
+      }
+    }
+    void supPay;
   } else {
     reconcileAllSuppliers();
   }
 
   return newBill;
+}
+
+function getConfirmedCashAmountFromSupplierEntries(
+  entries: PaymentEntry[] | undefined,
+  fallbackMode: PaymentMode,
+  fallbackAmount: number
+): number {
+  if (Array.isArray(entries) && entries.length > 0) {
+    return Math.round(
+      entries
+        .filter((e) => (e.payment_mode || "").toUpperCase().trim() === "CASH" && isPaymentEntryConfirmed(e))
+        .reduce((s, e) => s + (Number(e.amount) || 0), 0) * 100
+    ) / 100;
+  }
+  return (fallbackMode || "").toUpperCase().trim() === "CASH" ? fallbackAmount : 0;
+}
+
+function syncSupplierCashOutflow(params: {
+  payId: string;
+  voucherNo: string;
+  supplierName: string;
+  payDate: string;
+  cashAmount: number;
+  notes?: string;
+}): void {
+  const txId = `cash-spay-${params.payId}`;
+  const cashTxs = getCashTransactions();
+  const idx = cashTxs.findIndex((t) => t.id === txId);
+  if (params.cashAmount > MONEY_EPSILON) {
+    const entry: CashTransaction = {
+      id: txId,
+      transaction_type: "cash_given",
+      transaction_date: params.payDate,
+      recipient_name: params.supplierName,
+      category: "Supplier Payment",
+      amount: params.cashAmount,
+      payment_mode: "CASH",
+      reference_number: params.voucherNo,
+      notes: `Supplier Cash Payment (${params.voucherNo})${params.notes ? ` - ${params.notes}` : ""}`,
+      is_categorized: true,
+      is_verified: true,
+      is_imported: false,
+      created_at: idx >= 0 ? cashTxs[idx].created_at : new Date().toISOString(),
+    };
+    if (idx >= 0) {
+      cashTxs[idx] = entry;
+    } else {
+      cashTxs.unshift(entry);
+    }
+    saveCashTransactions(cashTxs);
+  } else if (idx >= 0) {
+    cashTxs.splice(idx, 1);
+    saveCashTransactions(cashTxs);
+  }
 }
 
 export function recordSupplierPayment(data: {
@@ -3886,6 +3976,7 @@ export function recordSupplierPayment(data: {
   reference_number?: string;
   notes?: string;
   direct_bill_id?: string;
+  entries?: Omit<PaymentEntry, "id" | "receipt_id">[];
 }): SupplierPayment {
   const validPayDate = assertValidTransactionDate(data.payment_date, {
     label: "Supplier Payment Date",
@@ -3895,25 +3986,46 @@ export function recordSupplierPayment(data: {
   const year = validPayDate.slice(0, 4);
   const voucherNo = `SPAY-${year}-${String(nextSeq).padStart(3, "0")}`;
   const payId = `spay-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-  const payAmount = Number(data.amount) || 0;
+  const payAmount = Math.round((Number(data.amount) || 0) * 100) / 100;
+
+  let normalizedEntries: PaymentEntry[] | undefined;
+  if (Array.isArray(data.entries) && data.entries.length > 0) {
+    normalizedEntries = data.entries.map((raw, idx) =>
+      sanitizePaymentEntryInput(raw, idx, payId, validPayDate)
+    );
+    const entriesSum = Math.round(normalizedEntries.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+    const expectedTotal = Math.round((payAmount || entriesSum) * 100) / 100;
+    if (Math.abs(entriesSum - expectedTotal) > MONEY_EPSILON) {
+      throw new Error(
+        `Total of payment entries (₹${entriesSum.toFixed(2)}) does not match voucher amount (₹${expectedTotal.toFixed(2)}).`
+      );
+    }
+  }
+
+  const confirmedAmt = normalizedEntries
+    ? Math.round(normalizedEntries.reduce((s, e) => (isPaymentEntryConfirmed(e) ? s + e.amount : s), 0) * 100) / 100
+    : payAmount;
+  const pendingAmt = normalizedEntries
+    ? Math.round(normalizedEntries.reduce((s, e) => (isPaymentEntryPending(e) ? s + e.amount : s), 0) * 100) / 100
+    : 0;
 
   const allocations: SupplierPaymentAllocation[] = [];
-  let unallocated = payAmount;
+  let allocatedTotal = 0;
 
   const pBills = getPurchaseBills();
   const pReturns = getPurchaseReturns();
 
-  if (data.direct_bill_id) {
+  if (data.direct_bill_id && confirmedAmt > MONEY_EPSILON) {
     const targetBill = pBills.find(b => b.id === data.direct_bill_id);
     if (targetBill) {
       const settlement = getPurchaseBillSettlementInfo(targetBill.id, payments, pReturns, pBills);
-      const allocAmt = Math.min(unallocated, settlement.remaining_balance);
+      const allocAmt = Math.min(confirmedAmt, settlement.remaining_balance);
       if (allocAmt > MONEY_EPSILON) {
         allocations.push({
           id: `spalloc-${Date.now()}-1`,
           supplier_payment_id: payId,
           payment_voucher_number: voucherNo,
-          payment_date: data.payment_date,
+          payment_date: validPayDate,
           purchase_bill_id: targetBill.id,
           purchase_number: targetBill.purchase_number,
           supplier_invoice_number: targetBill.supplier_invoice_number,
@@ -3922,10 +4034,29 @@ export function recordSupplierPayment(data: {
           notes: data.notes || "Direct settlement at purchase entry",
           created_at: new Date().toISOString(),
         });
-        unallocated = Math.max(0, payAmount - allocAmt);
+        allocatedTotal = allocAmt;
       }
     }
   }
+
+  const unallocated = Math.max(0, Math.round((confirmedAmt - allocatedTotal) * 100) / 100);
+  const allocationStatus: SupplierPayment["allocation_status"] =
+    confirmedAmt <= MONEY_EPSILON && pendingAmt > MONEY_EPSILON
+      ? "pending_confirmation"
+      : unallocated <= MONEY_EPSILON && confirmedAmt > MONEY_EPSILON
+      ? "fully_allocated"
+      : allocatedTotal > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  const primaryMode =
+    normalizedEntries && normalizedEntries.length > 0
+      ? normalizedEntries[0].payment_mode
+      : data.payment_mode;
+  const derivedRef =
+    data.reference_number?.trim() ||
+    normalizedEntries?.map((e) => e.transaction_reference || e.cheque_number).filter(Boolean).join(", ") ||
+    "";
 
   const newPay: SupplierPayment = {
     id: payId,
@@ -3934,11 +4065,15 @@ export function recordSupplierPayment(data: {
     supplier_id: data.supplier_id,
     supplier_name: data.supplier_name,
     amount: payAmount,
-    payment_mode: data.payment_mode,
-    reference_number: data.reference_number?.trim() || "",
+    payment_mode: primaryMode,
+    reference_number: derivedRef,
     notes: data.notes?.trim() || "",
     unallocated_amount: unallocated,
     status: "posted",
+    confirmed_amount: confirmedAmt,
+    pending_amount: pendingAmt,
+    allocation_status: allocationStatus,
+    entries: normalizedEntries,
     allocations,
     created_at: new Date().toISOString(),
   };
@@ -3958,36 +4093,277 @@ export function recordSupplierPayment(data: {
     savePurchaseBills(updatedBills);
   }
 
-  // If paid in CASH, also record in Cash Outflows so Cash-in-Drawer remains accurate
-  if (data.payment_mode === "CASH") {
-    const cashTxs = getCashTransactions();
-    cashTxs.unshift({
-      id: `cash-spay-${payId}`,
-      transaction_type: "cash_given",
-      transaction_date: data.payment_date,
-      recipient_name: data.supplier_name,
-      category: "Supplier Payment",
-      amount: payAmount,
-      payment_mode: "CASH",
-      reference_number: voucherNo,
-      notes: `Supplier Cash Payment (${voucherNo})${data.notes ? ` - ${data.notes}` : ""}`,
-      is_categorized: true,
-      is_verified: true,
-      is_imported: false,
-      created_at: new Date().toISOString(),
-    });
-    saveCashTransactions(cashTxs);
+  // Sync Cash Outflows ONLY for confirmed Cash portion
+  const confirmedCash = getConfirmedCashAmountFromSupplierEntries(normalizedEntries, primaryMode, payAmount);
+  syncSupplierCashOutflow({
+    payId,
+    voucherNo,
+    supplierName: data.supplier_name,
+    payDate: validPayDate,
+    cashAmount: confirmedCash,
+    notes: data.notes?.trim(),
+  });
+
+  reconcileAllSuppliers();
+
+  const modeSummary = normalizedEntries
+    ? normalizedEntries.map((e) => `${e.payment_mode} ₹${e.amount}`).join(" + ")
+    : `${primaryMode} ₹${payAmount}`;
+  addAuditLog({
+    action: "SUPPLIER_PAYMENT",
+    entity: `Voucher #${voucherNo} (${data.supplier_name})`,
+    notes: `Paid ₹${payAmount.toFixed(2)} to supplier ${data.supplier_name} [${modeSummary}]. Confirmed: ₹${confirmedAmt}, Pending: ₹${pendingAmt}.`,
+  });
+
+  return newPay;
+}
+
+export function updateSupplierPayment(
+  paymentId: string,
+  data: {
+    supplier_id: string;
+    supplier_name: string;
+    payment_date: string;
+    amount: number;
+    payment_mode: PaymentMode;
+    reference_number?: string;
+    notes?: string;
+    entries: Omit<PaymentEntry, "id" | "receipt_id">[];
+  },
+  actor?: string
+): { success: boolean; payment?: SupplierPayment; error?: string } {
+  const payments = getSupplierPayments();
+  const pIdx = payments.findIndex((p) => p.id === paymentId);
+  if (pIdx === -1) return { success: false, error: "Supplier payment voucher not found." };
+
+  const existing = payments[pIdx];
+  if (existing.status !== "posted") {
+    return { success: false, error: "Cannot edit a voided supplier payment voucher." };
   }
+
+  const dateCheck = validateTransactionDate(data.payment_date, { label: "Supplier Payment Date" });
+  if (!dateCheck.ok) return { success: false, error: dateCheck.error };
+
+  const allocatedTotal = (existing.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+  const sameSupplier =
+    existing.supplier_id === data.supplier_id ||
+    existing.supplier_name.trim().toUpperCase() === data.supplier_name.trim().toUpperCase();
+  if (!sameSupplier && allocatedTotal > MONEY_EPSILON) {
+    return {
+      success: false,
+      error: `Cannot change supplier because ₹${allocatedTotal.toFixed(2)} is already allocated to purchase bills. Reverse allocations first.`,
+    };
+  }
+
+  if (!Array.isArray(data.entries) || data.entries.length === 0) {
+    return { success: false, error: "At least one payment entry is required." };
+  }
+
+  let normalizedEntries: PaymentEntry[];
+  try {
+    normalizedEntries = data.entries.map((raw, idx) =>
+      sanitizePaymentEntryInput(raw, idx, existing.id, dateCheck.ymd)
+    );
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Invalid payment entry values." };
+  }
+
+  const entriesSum = Math.round(normalizedEntries.reduce((s, e) => s + e.amount, 0) * 100) / 100;
+  const expectedTotal = Math.round((Number(data.amount) || 0) * 100) / 100;
+  if (expectedTotal <= 0 || Math.abs(entriesSum - expectedTotal) > MONEY_EPSILON) {
+    return {
+      success: false,
+      error: `Total of payment entries (₹${entriesSum.toFixed(2)}) must equal voucher amount (₹${expectedTotal.toFixed(2)}).`,
+    };
+  }
+
+  const newConfirmed = Math.round(
+    normalizedEntries.reduce((s, e) => (isPaymentEntryConfirmed(e) ? s + e.amount : s), 0) * 100
+  ) / 100;
+  const newPending = Math.round(
+    normalizedEntries.reduce((s, e) => (isPaymentEntryPending(e) ? s + e.amount : s), 0) * 100
+  ) / 100;
+
+  if (newConfirmed + MONEY_EPSILON < allocatedTotal) {
+    return {
+      success: false,
+      error: `Confirmed payment amount (₹${newConfirmed.toFixed(2)}) cannot be less than ₹${allocatedTotal.toFixed(2)} already allocated to purchase bills.`,
+    };
+  }
+
+  const newUnallocated = Math.max(0, Math.round((newConfirmed - allocatedTotal) * 100) / 100);
+  const allocationStatus: SupplierPayment["allocation_status"] =
+    newConfirmed <= MONEY_EPSILON && newPending > MONEY_EPSILON
+      ? "pending_confirmation"
+      : newUnallocated <= MONEY_EPSILON && newConfirmed > MONEY_EPSILON
+      ? "fully_allocated"
+      : allocatedTotal > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  const derivedRef =
+    data.reference_number?.trim() ||
+    normalizedEntries.map((e) => e.transaction_reference || e.cheque_number).filter(Boolean).join(", ") ||
+    "";
+
+  const updated: SupplierPayment = {
+    ...existing,
+    supplier_id: data.supplier_id,
+    supplier_name: data.supplier_name,
+    payment_date: dateCheck.ymd,
+    amount: expectedTotal,
+    payment_mode: normalizedEntries[0].payment_mode,
+    reference_number: derivedRef,
+    notes: data.notes?.trim() || "",
+    confirmed_amount: newConfirmed,
+    pending_amount: newPending,
+    unallocated_amount: newUnallocated,
+    allocation_status: allocationStatus,
+    entries: normalizedEntries,
+    allocations: (existing.allocations || []).map((a) => ({ ...a, payment_date: dateCheck.ymd })),
+  };
+
+  payments[pIdx] = updated;
+  saveSupplierPayments(payments);
+
+  const confirmedCash = getConfirmedCashAmountFromSupplierEntries(
+    normalizedEntries,
+    normalizedEntries[0].payment_mode,
+    expectedTotal
+  );
+  syncSupplierCashOutflow({
+    payId: existing.id,
+    voucherNo: existing.voucher_number,
+    supplierName: data.supplier_name,
+    payDate: dateCheck.ymd,
+    cashAmount: confirmedCash,
+    notes: data.notes?.trim(),
+  });
 
   reconcileAllSuppliers();
 
   addAuditLog({
-    action: "SUPPLIER_PAYMENT",
-    entity: `Voucher #${voucherNo} (${data.supplier_name})`,
-    notes: `Paid ₹${payAmount.toFixed(2)} to supplier ${data.supplier_name} via ${data.payment_mode}.`,
+    action: "UPDATE_SUPPLIER_PAYMENT",
+    entity: `Voucher #${existing.voucher_number} (${data.supplier_name})`,
+    actor,
+    notes: `Updated supplier payment #${existing.voucher_number} to ₹${expectedTotal.toFixed(2)} [${normalizedEntries.map((e) => `${e.payment_mode} ₹${e.amount}`).join(" + ")}]. Confirmed: ₹${newConfirmed.toFixed(2)}.`,
   });
 
-  return newPay;
+  return { success: true, payment: updated };
+}
+
+export function updateSupplierPaymentEntryStatus(params: {
+  paymentId: string;
+  entryId: string;
+  payment_status?: PaymentEntryStatus;
+  cheque_status?: ChequeStatus;
+  deposit_date?: string;
+  cleared_at?: string;
+  notes?: string;
+  actor?: string;
+}): { success: boolean; payment?: SupplierPayment; error?: string } {
+  const role = getStoredUserRole();
+  if (role !== "owner" && role !== "manager" && role !== "admin") {
+    return {
+      success: false,
+      error: "Authorization required: Only Owner, Manager or Admin can update cheque or payment verification status.",
+    };
+  }
+
+  const payments = getSupplierPayments();
+  const pIdx = payments.findIndex((p) => p.id === params.paymentId);
+  if (pIdx === -1) return { success: false, error: "Supplier payment voucher not found." };
+
+  const existing = payments[pIdx];
+  if (existing.status !== "posted") {
+    return { success: false, error: "Cannot update entries on a voided supplier payment." };
+  }
+
+  const oldConfirmed = getSupplierPaymentConfirmedAmount(existing);
+  const currentEntries = getNormalizedSupplierPaymentEntries(existing).map((e) => ({ ...e }));
+  const eIdx = currentEntries.findIndex((e) => e.id === params.entryId);
+  if (eIdx === -1) return { success: false, error: "Payment entry line not found." };
+
+  const target = { ...currentEntries[eIdx] };
+  const isCheque = (target.payment_mode || "").toUpperCase().trim() === "CHEQUE";
+
+  if (isCheque && params.cheque_status) {
+    target.cheque_status = params.cheque_status;
+    target.payment_status =
+      params.cheque_status === "cleared" ? "confirmed" : params.cheque_status === "bounced" ? "failed" : "pending";
+    if (params.deposit_date) target.deposit_date = params.deposit_date;
+    if (params.cheque_status === "cleared") {
+      target.cleared_at = params.cleared_at || new Date().toISOString().slice(0, 10);
+    } else {
+      target.cleared_at = undefined;
+    }
+  } else if (params.payment_status) {
+    target.payment_status = params.payment_status;
+    if (isCheque) {
+      target.cheque_status =
+        params.payment_status === "confirmed" ? "cleared" : params.payment_status === "failed" ? "bounced" : "deposited";
+    }
+  }
+
+  if (params.notes !== undefined) {
+    target.notes = params.notes.trim() || undefined;
+  }
+
+  currentEntries[eIdx] = target;
+  const updatedDraft: SupplierPayment = { ...existing, entries: currentEntries };
+
+  const newConfirmed = getSupplierPaymentConfirmedAmount(updatedDraft);
+  const newPending = getSupplierPaymentPendingAmount(updatedDraft);
+  const currentAllocated = (existing.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+
+  if (newConfirmed + MONEY_EPSILON < currentAllocated) {
+    return {
+      success: false,
+      error: `Cannot reduce confirmed amount below ₹${currentAllocated.toFixed(2)} because it is already allocated to purchase bills.`,
+    };
+  }
+
+  const newUnallocated = Math.max(0, Math.round((newConfirmed - currentAllocated) * 100) / 100);
+  updatedDraft.confirmed_amount = newConfirmed;
+  updatedDraft.pending_amount = newPending;
+  updatedDraft.unallocated_amount = newUnallocated;
+  updatedDraft.allocation_status =
+    newConfirmed <= MONEY_EPSILON && newPending > MONEY_EPSILON
+      ? "pending_confirmation"
+      : newUnallocated <= MONEY_EPSILON && newConfirmed > MONEY_EPSILON
+      ? "fully_allocated"
+      : currentAllocated > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
+
+  payments[pIdx] = updatedDraft;
+  saveSupplierPayments(payments);
+
+  const confirmedCash = getConfirmedCashAmountFromSupplierEntries(
+    currentEntries,
+    updatedDraft.payment_mode,
+    updatedDraft.amount
+  );
+  syncSupplierCashOutflow({
+    payId: existing.id,
+    voucherNo: existing.voucher_number,
+    supplierName: existing.supplier_name,
+    payDate: existing.payment_date,
+    cashAmount: confirmedCash,
+    notes: existing.notes,
+  });
+
+  reconcileAllSuppliers();
+
+  const delta = Math.round((newConfirmed - oldConfirmed) * 100) / 100;
+  addAuditLog({
+    action: "UPDATE_SUPPLIER_PAYMENT_ENTRY_STATUS",
+    entity: `Voucher #${existing.voucher_number} (${existing.supplier_name})`,
+    actor: params.actor,
+    notes: `${target.payment_mode} entry ₹${target.amount} status set to "${target.cheque_status || target.payment_status}". Confirmed delta: ${delta >= 0 ? "+" : ""}₹${delta.toFixed(2)}.`,
+  });
+
+  return { success: true, payment: updatedDraft };
 }
 
 export function getSupplierUnallocatedPayments(supplierId: string): SupplierPayment[] {
@@ -3998,8 +4374,9 @@ export function getSupplierUnallocatedPayments(supplierId: string): SupplierPaym
   return payments
     .filter(p => p.supplier_id === supplierId || (sup && p.supplier_name.toUpperCase() === sup.name.toUpperCase()))
     .map(p => {
+      const confirmed = getSupplierPaymentConfirmedAmount(p);
       const allocatedSum = (p.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
-      const unallocated = Math.max(0, (p.amount || 0) - allocatedSum);
+      const unallocated = Math.max(0, Math.round((confirmed - allocatedSum) * 100) / 100);
       return { ...p, unallocated_amount: unallocated };
     })
     .filter(p => p.unallocated_amount > MONEY_EPSILON);
@@ -4054,8 +4431,9 @@ export function allocateSupplierPaymentToBills(params: {
   }
   const payment = payments[payIdx];
 
+  const confirmedAmt = getSupplierPaymentConfirmedAmount(payment);
   const existingAllocSum = (payment.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
-  const availableCredit = Math.max(0, (payment.amount || 0) - existingAllocSum);
+  const availableCredit = Math.max(0, Math.round((confirmedAmt - existingAllocSum) * 100) / 100);
 
   const requestedAllocations = (params.allocations || []).filter(a => a.amount > MONEY_EPSILON);
   if (requestedAllocations.length === 0) {
@@ -4105,7 +4483,14 @@ export function allocateSupplierPaymentToBills(params: {
 
   payment.allocations = [...(payment.allocations || []), ...newAllocations];
   const updatedAllocSum = payment.allocations.reduce((s, a) => s + (a.allocated_amount || 0), 0);
-  payment.unallocated_amount = Math.max(0, Number((payment.amount - updatedAllocSum).toFixed(2)));
+  const confirmedTotal = getSupplierPaymentConfirmedAmount(payment);
+  payment.unallocated_amount = Math.max(0, Number((confirmedTotal - updatedAllocSum).toFixed(2)));
+  payment.allocation_status =
+    payment.unallocated_amount <= MONEY_EPSILON && confirmedTotal > MONEY_EPSILON
+      ? "fully_allocated"
+      : updatedAllocSum > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
   payments[payIdx] = payment;
   saveSupplierPayments(payments);
 
@@ -4161,7 +4546,14 @@ export function reverseSupplierPaymentAllocation(params: {
   const removed = payment.allocations[allocIdx];
   payment.allocations.splice(allocIdx, 1);
   const totalAllocNow = payment.allocations.reduce((s, a) => s + (a.allocated_amount || 0), 0);
-  payment.unallocated_amount = Math.max(0, payment.amount - totalAllocNow);
+  const confirmedTotal = getSupplierPaymentConfirmedAmount(payment);
+  payment.unallocated_amount = Math.max(0, Number((confirmedTotal - totalAllocNow).toFixed(2)));
+  payment.allocation_status =
+    payment.unallocated_amount <= MONEY_EPSILON && confirmedTotal > MONEY_EPSILON
+      ? "fully_allocated"
+      : totalAllocNow > MONEY_EPSILON
+      ? "partially_allocated"
+      : "unallocated";
   payments[payIdx] = payment;
   saveSupplierPayments(payments);
 

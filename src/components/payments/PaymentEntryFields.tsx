@@ -323,6 +323,7 @@ interface PaymentEntryCardProps {
   upiProviders: UpiProviderOption[];
   bankAccounts: BusinessBankAccount[];
   isAdmin: boolean;
+  direction?: "incoming" | "outgoing";
   onChange: (updated: DraftPaymentEntry) => void;
   onRemove: () => void;
   onOpenManageModes?: () => void;
@@ -337,11 +338,13 @@ export default function PaymentEntryCard({
   upiProviders,
   bankAccounts,
   isAdmin,
+  direction = "incoming",
   onChange,
   onRemove,
   onOpenManageModes,
   onOpenManageBankAccounts,
 }: PaymentEntryCardProps) {
+  const isOutgoing = direction === "outgoing";
   const mode = (entry.payment_mode || "CASH").toUpperCase().trim() as PaymentMode;
   const activeAccounts = bankAccounts.filter((b) => b.is_active || b.id === entry.receiving_account_id);
   const activeUpi = upiProviders.filter((u) => u.isActive || u.name === entry.provider);
@@ -715,11 +718,12 @@ export default function PaymentEntryCard({
 
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
-                Customer UPI ID <span className="text-slate-400 font-normal">(optional)</span>
+                {isOutgoing ? "Supplier UPI ID" : "Customer UPI ID"}{" "}
+                <span className="text-slate-400 font-normal">(optional)</span>
               </label>
               <input
                 type="text"
-                placeholder="e.g. ramesh@ybl"
+                placeholder={isOutgoing ? "e.g. supplier@ybl" : "e.g. ramesh@ybl"}
                 value={entry.upi_id}
                 onChange={(e) => onChange({ ...entry, upi_id: e.target.value })}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
@@ -727,7 +731,7 @@ export default function PaymentEntryCard({
             </div>
 
             {renderReceivingAccountField({
-              label: "Receiving Bank Account",
+              label: isOutgoing ? "Paying Bank Account" : "Receiving Bank Account",
               emptyOption: "-- Select Business Account --",
               testId: `upi-bank-account-${index}`,
               syncBankName: true,
@@ -755,7 +759,9 @@ export default function PaymentEntryCard({
                 data-testid={`entry-status-${index}`}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
               >
-                <option value="confirmed">Confirmed (Credited)</option>
+                <option value="confirmed">
+                  {isOutgoing ? "Confirmed (Debited)" : "Confirmed (Credited)"}
+                </option>
                 <option value="pending">Pending Confirmation</option>
                 <option value="failed">Failed</option>
               </select>
@@ -813,7 +819,7 @@ export default function PaymentEntryCard({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             {renderReceivingAccountField({
-              label: "Receiving Bank Account",
+              label: isOutgoing ? "Paying Bank Account" : "Receiving Bank Account",
               emptyOption: "-- Select Business Bank Account --",
               testId: `bank-account-${index}`,
               syncBankName: true,
@@ -876,7 +882,9 @@ export default function PaymentEntryCard({
                 data-testid={`entry-status-${index}`}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
               >
-                <option value="confirmed">Confirmed (Credited)</option>
+                <option value="confirmed">
+                  {isOutgoing ? "Confirmed (Debited)" : "Confirmed (Credited)"}
+                </option>
                 <option value="pending">Pending Confirmation</option>
                 <option value="failed">Failed</option>
               </select>
@@ -1052,7 +1060,7 @@ export default function PaymentEntryCard({
             </div>
 
             {renderReceivingAccountField({
-              label: "Deposit To Account",
+              label: isOutgoing ? "Pay From Account" : "Deposit To Account",
               emptyOption: "-- Optional Business Account --",
               testId: `cheque-bank-account-${index}`,
               syncBankName: false,
@@ -1073,17 +1081,37 @@ export default function PaymentEntryCard({
                 data-testid={`cheque-status-${index}`}
                 className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-bold"
               >
-                <option value="received">Received (Pending Clear)</option>
-                <option value="deposited">Deposited (In Clearing)</option>
-                <option value="cleared">Cleared (Bank Credited)</option>
-                <option value="bounced">Bounced / Returned</option>
+                <option value="received">
+                  {isOutgoing ? "Issued (Pending Clear)" : "Received (Pending Clear)"}
+                </option>
+                <option value="deposited">
+                  {isOutgoing ? "Presented (In Clearing)" : "Deposited (In Clearing)"}
+                </option>
+                <option value="cleared">
+                  {isOutgoing ? "Cleared (Bank Debited)" : "Cleared (Bank Credited)"}
+                </option>
+                <option value="bounced">
+                  {isOutgoing ? "Bounced / Cancelled" : "Bounced / Returned"}
+                </option>
               </select>
             </div>
           </div>
 
           {entry.cheque_status !== "cleared" && (
             <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-medium">
-              Note: Uncleared cheques ({entry.cheque_status}) are tracked under <strong>Pending Collections</strong> and only credit customer ledger / bank totals once marked <strong>Cleared</strong>.
+              {isOutgoing ? (
+                <>
+                  Note: Uncleared cheques ({entry.cheque_status}) are tracked under{" "}
+                  <strong>Pending Clearing</strong> and only debit supplier ledger / bank totals once marked{" "}
+                  <strong>Cleared</strong>.
+                </>
+              ) : (
+                <>
+                  Note: Uncleared cheques ({entry.cheque_status}) are tracked under{" "}
+                  <strong>Pending Collections</strong> and only credit customer ledger / bank totals once marked{" "}
+                  <strong>Cleared</strong>.
+                </>
+              )}
             </div>
           )}
         </div>

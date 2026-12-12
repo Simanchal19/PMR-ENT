@@ -488,6 +488,11 @@ export interface SupplierPayment {
   status: 'posted' | 'voided';
   allocations: SupplierPaymentAllocation[];
   created_at: string;
+  // Multi-Mode Disbursement extensions (optional for legacy backward compatibility)
+  entries?: PaymentEntry[];
+  confirmed_amount?: number;
+  pending_amount?: number;
+  allocation_status?: 'unallocated' | 'partially_allocated' | 'fully_allocated' | 'pending_confirmation';
 }
 
 export interface PurchaseReturn {

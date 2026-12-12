@@ -234,8 +234,9 @@ function summarizeCustomerPaymentDescription(pay: Payment): string {
   if (Array.isArray(pay.entries) && pay.entries.length > 1) {
     const split = pay.entries.map((e) => `${e.payment_mode} ${formatCurrency(e.amount)}`).join(" + ");
     parts.push(`(${split})`);
+  } else if (Array.isArray(pay.entries) && pay.entries.length === 1 && pay.entries[0].provider) {
+    parts.push(pay.entries[0].provider);
   }
-
   if (pay.notes?.trim()) {
     parts.push(pay.notes.trim());
   }
@@ -257,6 +258,12 @@ function summarizeSupplierPaymentDescription(pay: SupplierPayment): string {
     }
   } else {
     parts.push("Supplier Advance / On Account");
+  }
+  if (Array.isArray(pay.entries) && pay.entries.length > 1) {
+    const split = pay.entries.map((e) => `${e.payment_mode} ${formatCurrency(e.amount)}`).join(" + ");
+    parts.push(`(${split})`);
+  } else if (Array.isArray(pay.entries) && pay.entries.length === 1 && pay.entries[0].provider) {
+    parts.push(pay.entries[0].provider);
   }
   if (pay.notes?.trim()) {
     parts.push(pay.notes.trim());
@@ -476,12 +483,17 @@ export function getDailyRecordsSnapshot(
     seenPaymentKeys.add(key);
 
     const description = summarizeSupplierPaymentDescription(spay);
+    const modeText =
+      Array.isArray(spay.entries) && spay.entries.length > 0
+        ? Array.from(new Set(spay.entries.map((e) => e.payment_mode))).join(" + ")
+        : spay.payment_mode;
 
     if (
       q &&
       !spay.voucher_number.toLowerCase().includes(q) &&
       !(spay.reference_number || "").toLowerCase().includes(q) &&
       !spay.supplier_name.toLowerCase().includes(q) &&
+      !modeText.toLowerCase().includes(q) &&
       !description.toLowerCase().includes(q)
     ) {
       continue;
@@ -496,8 +508,9 @@ export function getDailyRecordsSnapshot(
       partyId: spay.supplier_id,
       partyName: spay.supplier_name,
       description,
-      paymentMode: spay.payment_mode,
+      paymentMode: modeText,
       amount: Number(spay.amount) || 0,
+      isPendingClearing: spay.allocation_status === "pending_confirmation",
       sourceType: "supplier_payment",
       source: spay,
     });

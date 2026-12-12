@@ -19,6 +19,15 @@ import {
   calculatePurchaseMetrics,
   calculateInventoryStock,
   getPaymentModes,
+  getBusinessBankAccounts,
+  getUpiProviders,
+  getNormalizedSupplierPaymentEntries,
+  getSupplierPaymentConfirmedAmount,
+  getSupplierPaymentPendingAmount,
+  isPaymentEntryPending,
+  getDetailedCollectionChannel,
+  updateSupplierPayment,
+  updateSupplierPaymentEntryStatus,
   getCementBrands,
   getRodSizes,
   getBusinessProfile,
@@ -33,13 +42,28 @@ import {
   BillCategory,
   PaymentMode,
   PaymentModeOption,
+  BusinessBankAccount,
+  UpiProviderOption,
+  ChequeStatus,
+  PaymentEntryStatus,
   CementBrand,
   RodSize,
   BusinessProfile,
   UserRole,
 } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { validateTransactionDate } from "@/lib/dateUtils";
+import { getClientSession } from "@/lib/auth";
 import { exportElementToPdf } from "@/lib/pdfExport";
+import { PaymentModeManagerModal } from "@/components/admin/MasterCatalogModals";
+import BankAccountManagerModal from "@/components/payments/BankAccountManagerModal";
+import PaymentEntryCard, {
+  DraftPaymentEntry,
+  createDefaultDraftEntry,
+  draftToPaymentEntry,
+  paymentEntryToDraft,
+  validateDraftEntry,
+} from "@/components/payments/PaymentEntryFields";
 import {
   Search,
   Plus,
@@ -56,6 +80,7 @@ import {
   X,
   Check,
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Layers,
   Truck,
@@ -63,6 +88,8 @@ import {
   MapPin,
   Loader2,
   Edit2,
+  Clock,
+  ShieldAlert,
 } from "lucide-react";
 
 export type PurchaseWorkspaceTab = "bills" | "suppliers" | "payments" | "returns";
@@ -99,7 +126,7 @@ export default function PurchasesWorkspace({
   // Search & filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | BillCategory>("all");
-  const [paymentFilter, setPaymentFilter] = useState<"all" | "unallocated" | "cash" | "bank">("all");
+  const [paymentFilter, setPaymentFilter] = useState<string>("ALL");
   const [returnTypeFilter, setReturnTypeFilter] = useState<"all" | "CEMENT" | "ROD" | "ELECTRIC">("all");
 
   // Selected Purchase Bill Preview Modal
@@ -141,15 +168,39 @@ export default function PurchasesWorkspace({
   const [editSupSuccess, setEditSupSuccess] = useState<string | null>(null);
   const [editSupError, setEditSupError] = useState<string | null>(null);
 
-  // Record Supplier Payment Modal
+  // Record / Edit Multi-Mode Supplier Payment Modal
   const [showAddPaymentModal, setShowAddPaymentModal] = useState(false);
+  const [editingSupplierPayment, setEditingSupplierPayment] = useState<SupplierPayment | null>(null);
   const [paySupplierId, setPaySupplierId] = useState("");
   const [payDate, setPayDate] = useState(getTodayDateString());
   const [payAmount, setPayAmount] = useState("");
-  const [payMode, setPayMode] = useState<PaymentMode>("SBI");
-  const [payRef, setPayRef] = useState("");
+  const [payAmountManual, setPayAmountManual] = useState(false);
   const [payNotes, setPayNotes] = useState("");
   const [payDirectBillId, setPayDirectBillId] = useState("");
+  const [draftEntries, setDraftEntries] = useState<DraftPaymentEntry[]>([]);
+  const [payFormError, setPayFormError] = useState<string | null>(null);
+  const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
+  const [upiProviders, setUpiProviders] = useState<UpiProviderOption[]>([]);
+  const [showPayModesModal, setShowPayModesModal] = useState(false);
+  const [bankModalTarget, setBankModalTarget] = useState<{
+    entryLocalId?: string;
+    editAccountId?: string;
+  } | null>(null);
+
+  // Cheque / Pending Verification Status Modal
+  const [statusModalTarget, setStatusModalTarget] = useState<{
+    payment: SupplierPayment;
+    entryId: string;
+    mode: string;
+    amount: number;
+    currentChequeStatus?: ChequeStatus;
+    currentPaymentStatus?: PaymentEntryStatus;
+    reference?: string;
+  } | null>(null);
+  const [nextChequeStatus, setNextChequeStatus] = useState<ChequeStatus>("cleared");
+  const [nextPayStatus, setNextPayStatus] = useState<PaymentEntryStatus>("confirmed");
+  const [nextDepositDate, setNextDepositDate] = useState(getTodayDateString());
+  const [statusNote, setStatusNote] = useState("");
 
   // Allocate Supplier Payment Modal
   const [allocModalPayment, setAllocModalPayment] = useState<SupplierPayment | null>(null);
@@ -175,6 +226,8 @@ export default function PurchasesWorkspace({
     setSupplierPayments(getSupplierPayments());
     setPurchaseReturns(getPurchaseReturns());
     setPaymentModes(getPaymentModes());
+    setBankAccounts(getBusinessBankAccounts());
+    setUpiProviders(getUpiProviders());
     setCementBrands(getCementBrands());
     setRodSizes(getRodSizes());
     setBusinessProfile(getBusinessProfile());
@@ -255,20 +308,78 @@ export default function PurchasesWorkspace({
     );
   }, [suppliers, search]);
 
+  const canApproveStatus = role === "owner" || role === "manager" || role === "admin";
+  const isAdmin = canApproveStatus;
+
   const filteredPayments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return supplierPayments.filter((p) => {
-      if (paymentFilter === "unallocated" && p.unallocated_amount <= 0.01) return false;
-      if (paymentFilter === "cash" && p.payment_mode !== "CASH") return false;
-      if (paymentFilter === "bank" && p.payment_mode === "CASH") return false;
-      if (!q) return true;
-      return (
+      const confirmedAmt = getSupplierPaymentConfirmedAmount(p);
+      const pendingAmt = getSupplierPaymentPendingAmount(p);
+      const allocated = (p.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+      const unallocated = Math.max(0, confirmedAmt - allocated);
+      const entries = getNormalizedSupplierPaymentEntries(p);
+
+      const matchesMode =
+        paymentFilter === "ALL"
+          ? true
+          : paymentFilter === "UNALLOCATED"
+          ? unallocated > 0.005
+          : paymentFilter === "PENDING"
+          ? pendingAmt > 0.005
+          : paymentFilter === "BANK"
+          ? entries.some((e) => getDetailedCollectionChannel(e.payment_mode) === "bank")
+          : paymentFilter === "CARD"
+          ? entries.some((e) => getDetailedCollectionChannel(e.payment_mode) === "card")
+          : entries.some((e) => (e.payment_mode || "").toUpperCase().trim() === paymentFilter);
+
+      const matchesSearch =
+        !q ||
         p.voucher_number.toLowerCase().includes(q) ||
         p.supplier_name.toLowerCase().includes(q) ||
-        (p.reference_number || "").toLowerCase().includes(q)
-      );
+        (p.reference_number && p.reference_number.toLowerCase().includes(q)) ||
+        entries.some(
+          (e) =>
+            (e.payment_mode || "").toLowerCase().includes(q) ||
+            (e.provider || "").toLowerCase().includes(q) ||
+            (e.bank_name || "").toLowerCase().includes(q) ||
+            (e.cheque_number || "").toLowerCase().includes(q) ||
+            (e.transaction_reference || "").toLowerCase().includes(q)
+        );
+
+      return matchesMode && matchesSearch;
     });
   }, [supplierPayments, search, paymentFilter]);
+
+  const totalConfirmedSupplierPaid = useMemo(
+    () => filteredPayments.reduce((acc, p) => acc + getSupplierPaymentConfirmedAmount(p), 0),
+    [filteredPayments]
+  );
+  const totalPendingSupplierPaid = useMemo(
+    () => filteredPayments.reduce((acc, p) => acc + getSupplierPaymentPendingAmount(p), 0),
+    [filteredPayments]
+  );
+
+  const entriesTotalAmount = useMemo(
+    () =>
+      Math.round(
+        draftEntries.reduce((acc, item) => acc + (parseFloat(item.amount) || 0), 0) * 100
+      ) / 100,
+    [draftEntries]
+  );
+
+  const effectiveVoucherAmount = useMemo(() => {
+    const manual = parseFloat(payAmount);
+    if (payAmountManual) return Number.isFinite(manual) ? Math.round(manual * 100) / 100 : 0;
+    if (payAmount.trim() !== "" && Number.isFinite(manual)) return Math.round(manual * 100) / 100;
+    return entriesTotalAmount;
+  }, [payAmount, payAmountManual, entriesTotalAmount]);
+
+  const totalsDiff = Math.round((effectiveVoucherAmount - entriesTotalAmount) * 100) / 100;
+  const hasVoucherMismatch =
+    draftEntries.length > 0 &&
+    (effectiveVoucherAmount > 0 || entriesTotalAmount > 0) &&
+    Math.abs(totalsDiff) > 0.005;
 
   const filteredReturns = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -338,27 +449,198 @@ export default function PurchasesWorkspace({
     }, 1200);
   };
 
+  const handleOpenAddPaymentModal = (opts?: { supplierId?: string; directBillId?: string; presetAmount?: number }) => {
+    const activeBanks = getBusinessBankAccounts().filter((b) => b.is_active);
+    const activeUpis = getUpiProviders().filter((u) => u.isActive);
+    const today = getTodayDateString();
+    const firstEntry = createDefaultDraftEntry(
+      "CASH",
+      today,
+      activeUpis[0]?.name || "PhonePe",
+      activeBanks[0]
+    );
+    if (opts?.presetAmount && opts.presetAmount > 0) {
+      firstEntry.amount = String(opts.presetAmount);
+    }
+    setEditingSupplierPayment(null);
+    setPaySupplierId(opts?.supplierId ?? (paySupplierId || suppliers[0]?.id || ""));
+    setPayDirectBillId(opts?.directBillId || "");
+    setPayDate(today);
+    setPayAmount(opts?.presetAmount && opts.presetAmount > 0 ? String(opts.presetAmount) : "");
+    setPayAmountManual(Boolean(opts?.presetAmount && opts.presetAmount > 0));
+    setPayNotes("");
+    setPayFormError(null);
+    setDraftEntries([firstEntry]);
+    setShowAddPaymentModal(true);
+  };
+
+  const handleOpenEditPaymentModal = (pay: SupplierPayment) => {
+    const fallbackDate = pay.payment_date || getTodayDateString();
+    const normalized = getNormalizedSupplierPaymentEntries(pay);
+    setEditingSupplierPayment(pay);
+    setPaySupplierId(pay.supplier_id);
+    setPayDirectBillId("");
+    setPayDate(fallbackDate);
+    setPayAmount(pay.amount ? String(pay.amount) : "");
+    setPayAmountManual(true);
+    setPayNotes(pay.notes || "");
+    setPayFormError(null);
+    setDraftEntries(normalized.map((e) => paymentEntryToDraft(e, fallbackDate)));
+    setShowAddPaymentModal(true);
+  };
+
+  const handleUpdateDraftEntry = (localId: string, updated: DraftPaymentEntry) => {
+    setPayFormError(null);
+    setDraftEntries((prev) => {
+      const next = prev.map((e) => (e.localId === localId ? updated : e));
+      if (!payAmountManual && next.length === 1) {
+        const singleAmt = parseFloat(next[0].amount);
+        setPayAmount(Number.isFinite(singleAmt) && singleAmt > 0 ? next[0].amount : "");
+      }
+      return next;
+    });
+  };
+
+  const handleAddDraftEntry = () => {
+    setPayFormError(null);
+    const activeBanks = bankAccounts.filter((b) => b.is_active);
+    const activeUpis = upiProviders.filter((u) => u.isActive);
+    const usedModes = new Set(draftEntries.map((d) => d.payment_mode));
+    const suggestedMode: PaymentMode = !usedModes.has("UPI")
+      ? "UPI"
+      : !usedModes.has("BANK_TRANSFER")
+      ? "BANK_TRANSFER"
+      : !usedModes.has("CHEQUE")
+      ? "CHEQUE"
+      : "CASH";
+
+    setDraftEntries((prev) => [
+      ...prev,
+      createDefaultDraftEntry(suggestedMode, payDate, activeUpis[0]?.name || "PhonePe", activeBanks[0]),
+    ]);
+  };
+
+  const handleRemoveDraftEntry = (localId: string) => {
+    setPayFormError(null);
+    setDraftEntries((prev) => prev.filter((e) => e.localId !== localId));
+  };
+
   const handleRecordPayment = (e: React.FormEvent) => {
     e.preventDefault();
+    setPayFormError(null);
+
+    const dateCheck = validateTransactionDate(payDate, { label: "Supplier Payment Date" });
+    if (!dateCheck.ok) {
+      setPayFormError(dateCheck.error);
+      return;
+    }
+
     const sup = suppliers.find((s) => s.id === paySupplierId);
-    if (!sup || !(parseFloat(payAmount) > 0)) return;
+    if (!sup) {
+      setPayFormError("Please select a supplier.");
+      return;
+    }
 
-    recordSupplierPayment({
-      supplier_id: sup.id,
-      supplier_name: sup.name,
-      payment_date: payDate,
-      amount: parseFloat(payAmount),
-      payment_mode: payMode,
-      reference_number: payRef,
-      notes: payNotes,
-      direct_bill_id: payDirectBillId || undefined,
+    if (draftEntries.length === 0) {
+      setPayFormError("Please add at least one payment entry.");
+      return;
+    }
+
+    for (let i = 0; i < draftEntries.length; i++) {
+      const err = validateDraftEntry(draftEntries[i], i);
+      if (err) {
+        setPayFormError(err);
+        return;
+      }
+    }
+
+    if (effectiveVoucherAmount <= 0) {
+      setPayFormError("Total payment amount must be greater than ₹0.");
+      return;
+    }
+
+    if (Math.abs(effectiveVoucherAmount - entriesTotalAmount) > 0.005) {
+      setPayFormError(
+        `Voucher Total (${formatCurrency(effectiveVoucherAmount)}) does not match Payment Breakdown Total (${formatCurrency(entriesTotalAmount)}). Adjust entries or click Match before saving.`
+      );
+      return;
+    }
+
+    try {
+      const builtEntries = draftEntries.map((d) => draftToPaymentEntry(d, bankAccounts));
+      const derivedRef =
+        builtEntries.map((x) => x.transaction_reference || x.cheque_number).filter(Boolean).join(", ") || "";
+
+      if (editingSupplierPayment) {
+        const session = getClientSession();
+        const actor = session?.user?.fullName || session?.user?.username || "System User";
+        const res = updateSupplierPayment(
+          editingSupplierPayment.id,
+          {
+            supplier_id: sup.id,
+            supplier_name: sup.name,
+            payment_date: dateCheck.ymd,
+            amount: effectiveVoucherAmount,
+            payment_mode: builtEntries[0].payment_mode,
+            reference_number: derivedRef,
+            notes: payNotes.trim() || undefined,
+            entries: builtEntries,
+          },
+          actor
+        );
+        if (!res.success) {
+          setPayFormError(res.error || "Failed to update supplier payment voucher.");
+          return;
+        }
+      } else {
+        recordSupplierPayment({
+          supplier_id: sup.id,
+          supplier_name: sup.name,
+          payment_date: dateCheck.ymd,
+          amount: effectiveVoucherAmount,
+          payment_mode: builtEntries[0].payment_mode,
+          reference_number: derivedRef,
+          notes: payNotes.trim() || undefined,
+          direct_bill_id: payDirectBillId || undefined,
+          entries: builtEntries,
+        });
+      }
+
+      setShowAddPaymentModal(false);
+      setEditingSupplierPayment(null);
+      setPayAmount("");
+      setPayAmountManual(false);
+      setDraftEntries([]);
+      setPayNotes("");
+      setPayDirectBillId("");
+      setPayFormError(null);
+      loadData();
+    } catch (err: any) {
+      setPayFormError(err?.message || "Failed to save supplier payment voucher.");
+    }
+  };
+
+  const handleSaveEntryStatusUpdate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!statusModalTarget) return;
+    const session = getClientSession();
+    const actor = session?.user?.fullName || session?.user?.username || "System User";
+    const isCheque = statusModalTarget.mode.toUpperCase() === "CHEQUE";
+    const res = updateSupplierPaymentEntryStatus({
+      paymentId: statusModalTarget.payment.id,
+      entryId: statusModalTarget.entryId,
+      ...(isCheque
+        ? { cheque_status: nextChequeStatus, deposit_date: nextDepositDate || undefined }
+        : { payment_status: nextPayStatus }),
+      notes: statusNote || undefined,
+      actor,
     });
-
-    setShowAddPaymentModal(false);
-    setPayAmount("");
-    setPayRef("");
-    setPayNotes("");
-    setPayDirectBillId("");
+    if (!res.success) {
+      alert(res.error || "Failed to update payment status.");
+      return;
+    }
+    setStatusModalTarget(null);
+    setStatusNote("");
     loadData();
   };
 
@@ -742,10 +1024,7 @@ export default function PurchasesWorkspace({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  if (suppliers.length > 0 && !paySupplierId) setPaySupplierId(suppliers[0].id);
-                  setShowAddPaymentModal(true);
-                }}
+                onClick={() => handleOpenAddPaymentModal()}
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors"
               >
                 <CreditCard className="w-4 h-4" />
@@ -814,16 +1093,20 @@ export default function PurchasesWorkspace({
                 Payments Made &amp; Supplier Disbursements
               </h1>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                {supplierPayments.length} vouchers • Total Paid:{" "}
-                <strong className="text-emerald-700">{formatCurrency(purchaseMetrics?.supplier_payments_total ?? 0)}</strong>
+                {filteredPayments.length} vouchers • Confirmed Paid:{" "}
+                <strong className="text-emerald-700">{formatCurrency(totalConfirmedSupplierPaid)}</strong>
+                {totalPendingSupplierPaid > 0 && (
+                  <span>
+                    {" "}• Pending / Uncleared:{" "}
+                    <strong className="text-amber-600">{formatCurrency(totalPendingSupplierPaid)}</strong>
+                  </span>
+                )}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => {
-                if (suppliers.length > 0 && !paySupplierId) setPaySupplierId(suppliers[0].id);
-                setShowAddPaymentModal(true);
-              }}
+              onClick={() => handleOpenAddPaymentModal()}
+              data-testid="open-record-supplier-payment-btn"
               className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors self-start lg:self-auto"
             >
               <CreditCard className="w-4 h-4" />
@@ -831,36 +1114,41 @@ export default function PurchasesWorkspace({
             </button>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-2xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg text-xs font-semibold gap-0.5">
               {[
-                { id: "all", label: `All (${supplierPayments.length})` },
-                { id: "unallocated", label: "Unallocated Credit" },
-                { id: "cash", label: "Cash" },
-                { id: "bank", label: "Bank / Transfer / UPI" },
-              ].map((pill) => (
+                { code: "ALL", label: "All" },
+                { code: "UNALLOCATED", label: "Unallocated" },
+                { code: "PENDING", label: "Pending / Uncleared" },
+                { code: "CASH", label: "Cash" },
+                { code: "UPI", label: "UPI" },
+                { code: "BANK", label: "Bank / NEFT / RTGS" },
+                { code: "CARD", label: "Card" },
+                { code: "CHEQUE", label: "Cheque" },
+              ].map((m) => (
                 <button
-                  key={pill.id}
+                  key={m.code}
                   type="button"
-                  onClick={() => setPaymentFilter(pill.id as any)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    paymentFilter === pill.id
-                      ? "bg-slate-900 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  onClick={() => setPaymentFilter(m.code)}
+                  data-testid={`purchase-payment-filter-${m.code.toLowerCase()}`}
+                  className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap ${
+                    paymentFilter === m.code
+                      ? "bg-white text-emerald-700 shadow-2xs font-bold"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  {pill.label}
+                  {m.label}
                 </button>
               ))}
             </div>
-            <div className="relative flex-1 sm:w-64 sm:max-w-xs">
+            <div className="relative w-full lg:w-72">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search voucher #, supplier, UTR..."
+                placeholder="Search supplier, voucher, UTR, cheque..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
               />
             </div>
           </div>
@@ -1143,10 +1431,7 @@ export default function PurchasesWorkspace({
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setPaySupplierId(sup.id);
-                              setShowAddPaymentModal(true);
-                            }}
+                            onClick={() => handleOpenAddPaymentModal({ supplierId: sup.id })}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px]"
                           >
                             <CreditCard className="w-3.5 h-3.5" />
@@ -1164,69 +1449,277 @@ export default function PurchasesWorkspace({
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 3: SUPPLIER PAYMENTS OUTWARD                                      */}
+      {/* TAB 3: SUPPLIER PAYMENTS OUTWARD (Desktop Table & Mobile Cards)       */}
       {/* ===================================================================== */}
       {activeTab === "payments" && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left text-[11px] border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3 px-4">Voucher #</th>
-                  <th className="py-3 px-4">Payment Date</th>
-                  <th className="py-3 px-4">Supplier Name</th>
-                  <th className="py-3 px-4">Mode</th>
-                  <th className="py-3 px-4">Reference / Notes</th>
-                  <th className="py-3 px-4 text-right">Amount Paid</th>
-                  <th className="py-3 px-4 text-right">Unallocated Credit</th>
-                  <th className="py-3 px-4 text-center">Allocate</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
+                  <th className="py-2.5 px-3">Voucher #</th>
+                  <th className="py-2.5 px-3">Payment Date</th>
+                  <th className="py-2.5 px-3">Supplier Name</th>
+                  <th className="py-2.5 px-3">Mode &amp; Breakdown</th>
+                  <th className="py-2.5 px-3">Ref / UTR</th>
+                  <th className="py-2.5 px-3 text-right">Amount Paid</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-center">Actions</th>
                 </tr>
               </thead>
               {filteredPayments.length > 0 && (
-                <tbody className="divide-y divide-slate-200 text-xs">
-                  {filteredPayments.map((pay) => (
-                    <tr key={pay.id} className="hover:bg-slate-50/80">
-                      <td className="py-3 px-4 font-mono font-bold text-emerald-700">
-                        {pay.voucher_number}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500">{formatDate(pay.payment_date)}</td>
-                      <td className="py-3 px-4 font-bold text-slate-900">{pay.supplier_name}</td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold text-[10px]">
-                          {pay.payment_mode}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        {pay.reference_number || pay.notes || "—"}
-                      </td>
-                      <td className="py-3 px-4 text-right font-black text-emerald-700">
-                        {formatCurrency(pay.amount)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-bold text-amber-700">
-                        {formatCurrency(pay.unallocated_amount)}
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        {pay.unallocated_amount > 0.01 ? (
-                          <button
-                            type="button"
-                            onClick={() => openAllocationModal(pay)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px]"
-                          >
-                            <Layers className="w-3 h-3" />
-                            <span>Allocate</span>
-                          </button>
-                        ) : (
-                          <span className="text-[11px] text-emerald-600 font-semibold">
-                            ✓ Fully Allocated
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {filteredPayments.map((pay) => {
+                    const confirmedAmt = getSupplierPaymentConfirmedAmount(pay);
+                    const pendingAmt = getSupplierPaymentPendingAmount(pay);
+                    const allocated = (pay.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+                    const unallocated = Math.max(0, confirmedAmt - allocated);
+                    const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
+                    const entries = getNormalizedSupplierPaymentEntries(pay);
+                    const actionEntry = entries.find((e) => isPaymentEntryPending(e));
+
+                    return (
+                      <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-bold text-emerald-700 whitespace-nowrap">
+                          {pay.voucher_number}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-500 font-medium whitespace-nowrap">
+                          {formatDate(pay.payment_date)}
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">{pay.supplier_name}</td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex flex-wrap gap-1 max-w-[240px]">
+                            {entries.map((ent) => {
+                              const m = (ent.payment_mode || "").toUpperCase();
+                              const badgeCls =
+                                m === "CASH"
+                                  ? "bg-amber-100 text-amber-800"
+                                  : m === "UPI" || m.includes("UPI")
+                                  ? "bg-blue-100 text-blue-800"
+                                  : m === "CHEQUE"
+                                  ? ent.cheque_status === "cleared"
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : ent.cheque_status === "bounced"
+                                    ? "bg-rose-100 text-rose-800"
+                                    : "bg-orange-100 text-orange-800"
+                                  : "bg-purple-100 text-purple-800";
+                              return (
+                                <span
+                                  key={ent.id}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap ${badgeCls}`}
+                                >
+                                  <span>{ent.payment_mode}</span>
+                                  {ent.provider && <span>· {ent.provider}</span>}
+                                  {ent.cheque_status && <span>({ent.cheque_status})</span>}
+                                  {entries.length > 1 && <span>· {formatCurrency(ent.amount)}</span>}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td
+                          className="py-2.5 px-3 font-mono text-[10px] text-slate-500 max-w-[120px] truncate"
+                          title={pay.reference_number || pay.notes || ""}
+                        >
+                          {pay.reference_number ||
+                            entries.map((e) => e.cheque_number || e.transaction_reference).filter(Boolean).join(", ") ||
+                            pay.notes ||
+                            "—"}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="font-black text-slate-900 text-xs sm:text-sm">
+                            {formatCurrency(pay.amount)}
+                          </div>
+                          {pendingAmt > 0 && (
+                            <div className="text-[10px] font-bold text-amber-600">
+                              Conf: {formatCurrency(confirmedAmt)} · Pend: {formatCurrency(pendingAmt)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          {confirmedAmt <= 0.005 ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                              <Clock className="w-3 h-3" />
+                              Pending Clear
+                            </span>
+                          ) : isFullyAllocated ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              Fully Allocated
+                            </span>
+                          ) : (
+                            <div className="space-y-0.5">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                {unallocated >= confirmedAmt - 0.005 ? "Unallocated" : "Partial"}
+                              </span>
+                              <div className="text-[10px] font-bold text-emerald-700">
+                                {formatCurrency(unallocated)} credit
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <div className="flex flex-wrap items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              disabled={confirmedAmt <= 0.005 && (pay.allocations || []).length === 0}
+                              onClick={() => openAllocationModal(pay)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold transition-colors border disabled:opacity-40 disabled:cursor-not-allowed ${
+                                !isFullyAllocated && confirmedAmt > 0
+                                  ? "bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200"
+                                  : "bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200 font-semibold"
+                              }`}
+                            >
+                              <Layers className="w-3 h-3" />
+                              <span>{!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditPaymentModal(pay)}
+                              data-testid={`edit-supplier-payment-${pay.voucher_number}`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                              title="Edit Supplier Payment Voucher"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+
+                            {canApproveStatus && actionEntry && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStatusModalTarget({
+                                    payment: pay,
+                                    entryId: actionEntry.id,
+                                    mode: actionEntry.payment_mode,
+                                    amount: actionEntry.amount,
+                                    currentChequeStatus: actionEntry.cheque_status,
+                                    currentPaymentStatus: actionEntry.payment_status,
+                                    reference: actionEntry.cheque_number || actionEntry.transaction_reference,
+                                  });
+                                  setNextChequeStatus(
+                                    actionEntry.cheque_status === "received"
+                                      ? "deposited"
+                                      : actionEntry.cheque_status === "deposited"
+                                      ? "cleared"
+                                      : actionEntry.cheque_status || "cleared"
+                                  );
+                                  setNextPayStatus(
+                                    actionEntry.payment_status === "pending" ? "confirmed" : actionEntry.payment_status
+                                  );
+                                  setNextDepositDate(actionEntry.deposit_date || getTodayDateString());
+                                  setStatusNote("");
+                                }}
+                                data-testid={`update-supplier-status-${pay.voucher_number}`}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition-colors"
+                                title="Update Cheque / Verification Status"
+                              >
+                                <ShieldAlert className="w-3 h-3" />
+                                <span>Status</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               )}
             </table>
           </div>
+
+          {/* Mobile Card View */}
+          {filteredPayments.length > 0 && (
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredPayments.map((pay) => {
+                const confirmedAmt = getSupplierPaymentConfirmedAmount(pay);
+                const pendingAmt = getSupplierPaymentPendingAmount(pay);
+                const allocated = (pay.allocations || []).reduce((s, a) => s + (a.allocated_amount || 0), 0);
+                const unallocated = Math.max(0, confirmedAmt - allocated);
+                const isFullyAllocated = confirmedAmt > 0 && unallocated <= 0.005;
+                const entries = getNormalizedSupplierPaymentEntries(pay);
+                const actionEntry = entries.find((e) => isPaymentEntryPending(e));
+
+                return (
+                  <div key={pay.id} className="p-3.5 space-y-2 text-xs">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-bold text-emerald-700">{pay.voucher_number}</span>
+                        <span className="text-slate-400 mx-1.5">•</span>
+                        <span className="text-slate-500">{formatDate(pay.payment_date)}</span>
+                        <div className="font-bold text-slate-900 text-sm mt-0.5">{pay.supplier_name}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-black text-slate-900 text-sm">{formatCurrency(pay.amount)}</div>
+                        {pendingAmt > 0 && (
+                          <div className="text-[10px] font-bold text-amber-600">
+                            Pending: {formatCurrency(pendingAmt)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {entries.map((ent) => (
+                        <span key={ent.id} className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                          {ent.payment_mode}
+                          {ent.provider ? ` · ${ent.provider}` : ""}
+                          {ent.cheque_status ? ` (${ent.cheque_status})` : ""}
+                          {entries.length > 1 ? ` · ${formatCurrency(ent.amount)}` : ""}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {confirmedAmt <= 0 ? "Pending Clear" : isFullyAllocated ? "Fully Allocated" : `${formatCurrency(unallocated)} credit`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={confirmedAmt <= 0.005 && (pay.allocations || []).length === 0}
+                          onClick={() => openAllocationModal(pay)}
+                          className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 disabled:opacity-40"
+                        >
+                          {!isFullyAllocated && confirmedAmt > 0 ? "Allocate" : "History"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditPaymentModal(pay)}
+                          className="px-2.5 py-1 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                        {canApproveStatus && actionEntry && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatusModalTarget({
+                                payment: pay,
+                                entryId: actionEntry.id,
+                                mode: actionEntry.payment_mode,
+                                amount: actionEntry.amount,
+                                currentChequeStatus: actionEntry.cheque_status,
+                                currentPaymentStatus: actionEntry.payment_status,
+                                reference: actionEntry.cheque_number || actionEntry.transaction_reference,
+                              });
+                              setNextChequeStatus(actionEntry.cheque_status || "cleared");
+                              setNextPayStatus("confirmed");
+                              setNextDepositDate(actionEntry.deposit_date || getTodayDateString());
+                              setStatusNote("");
+                            }}
+                            className="px-2.5 py-1 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200"
+                          >
+                            Status
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {filteredPayments.length === 0 && (
             <div className="py-12 px-4 text-center text-slate-400 text-xs border-t border-slate-100">
               No supplier payments recorded yet.
@@ -1940,12 +2433,13 @@ export default function PurchasesWorkspace({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setPaySupplierId(selectedSupplier.id);
-                                  setPayDirectBillId(b.id);
-                                  setPayAmount(String(b.settlement.remaining_balance));
-                                  setShowAddPaymentModal(true);
-                                }}
+                                onClick={() =>
+                                  handleOpenAddPaymentModal({
+                                    supplierId: selectedSupplier.id,
+                                    directBillId: b.id,
+                                    presetAmount: b.settlement.remaining_balance,
+                                  })
+                                }
                                 className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs"
                               >
                                 Pay Bill
@@ -2031,136 +2525,387 @@ export default function PurchasesWorkspace({
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL 3: RECORD SUPPLIER PAYMENT                                      */}
+      {/* MODAL 3: RECORD / EDIT MULTI-MODE SUPPLIER PAYMENT                    */}
       {/* ===================================================================== */}
       {showAddPaymentModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-slate-900 text-base">Record Payment to Supplier</h3>
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-5xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[93vh]">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/80 shrink-0">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                  {editingSupplierPayment
+                    ? `Edit Supplier Payment · ${editingSupplierPayment.voucher_number}`
+                    : "Record Payment to Supplier"}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {editingSupplierPayment
+                    ? "Modify date, payment modes, cash denominations, references or notes with automatic supplier ledger reconciliation"
+                    : "Supports cash denominations, UPI, bank transfer, cards, cheque clearing & split payments"}
+                </p>
+              </div>
               <button
-                onClick={() => setShowAddPaymentModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                type="button"
+                onClick={() => {
+                  setShowAddPaymentModal(false);
+                  setEditingSupplierPayment(null);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleRecordPayment} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Select Supplier *
-                </label>
-                <select
-                  required
-                  value={paySupplierId}
-                  onChange={(e) => {
-                    setPaySupplierId(e.target.value);
-                    setPayDirectBillId("");
-                  }}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-bold"
-                >
-                  <option value="">-- Choose Supplier --</option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} (Payable: {formatCurrency(s.current_balance)})
-                    </option>
-                  ))}
-                </select>
+            <form onSubmit={handleRecordPayment} className="flex flex-col flex-1 min-h-0">
+              <div className="overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs flex-1 min-h-0">
+                {payFormError && (
+                  <div
+                    data-testid="supplier-payment-form-error"
+                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 font-semibold flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span>{payFormError}</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* LEFT PANEL */}
+                  <div className="lg:col-span-4 space-y-3">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Select Supplier <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                          required
+                          value={paySupplierId}
+                          onChange={(e) => {
+                            setPaySupplierId(e.target.value);
+                            setPayDirectBillId("");
+                          }}
+                          data-testid="supplier-payment-select"
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-bold"
+                        >
+                          <option value="">-- Choose Supplier --</option>
+                          {suppliers.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} (Payable: {formatCurrency(s.current_balance)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {!editingSupplierPayment &&
+                        paySupplierId &&
+                        getSupplierOutstandingBills(paySupplierId).length > 0 && (
+                          <div>
+                            <label className="block font-semibold text-slate-700 mb-1">
+                              Link to Specific Purchase Bill (Optional)
+                            </label>
+                            <select
+                              value={payDirectBillId}
+                              onChange={(e) => setPayDirectBillId(e.target.value)}
+                              className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-medium"
+                            >
+                              <option value="">Leave Unallocated (Or Allocate Later)</option>
+                              {getSupplierOutstandingBills(paySupplierId).map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.purchase_number} ({b.supplier_invoice_number}) — Due:{" "}
+                                  {formatCurrency(b.settlement.remaining_balance)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1 min-h-[18px]">
+                          Payment Date <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          max={getTodayDateString()}
+                          value={payDate}
+                          onChange={(e) => setPayDate(e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white font-semibold"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1 min-h-[18px]">
+                          <label className="font-semibold text-slate-700">
+                            Total Payment (₹) <span className="text-rose-500">*</span>
+                          </label>
+                          {entriesTotalAmount > 0 && hasVoucherMismatch && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPayAmount(entriesTotalAmount.toFixed(2));
+                                setPayAmountManual(false);
+                              }}
+                              className="text-[10px] font-bold text-emerald-700 hover:underline"
+                            >
+                              Match {formatCurrency(entriesTotalAmount)}
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          required
+                          placeholder="0.00"
+                          value={
+                            payAmountManual
+                              ? payAmount
+                              : payAmount || (entriesTotalAmount > 0 ? entriesTotalAmount.toString() : "")
+                          }
+                          onChange={(e) => {
+                            setPayAmount(e.target.value);
+                            setPayAmountManual(e.target.value.trim() !== "");
+                            setPayFormError(null);
+                          }}
+                          data-testid="supplier-voucher-total-input"
+                          className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-sm font-black text-emerald-700"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Live Voucher Breakdown Card */}
+                    <div
+                      className={`p-3 rounded-xl border space-y-2 ${
+                        hasVoucherMismatch
+                          ? "bg-rose-50 border-rose-300"
+                          : "bg-emerald-50/70 border-emerald-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-800">
+                        <span>Live Payment Breakdown</span>
+                        <span className="text-emerald-700" data-testid="supplier-entries-sum-display">
+                          {formatCurrency(entriesTotalAmount)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {draftEntries.map((d, idx) => {
+                          const amt = parseFloat(d.amount) || 0;
+                          const isPend =
+                            d.payment_mode === "CHEQUE"
+                              ? d.cheque_status !== "cleared" && d.cheque_status !== "bounced"
+                              : d.payment_status === "pending";
+                          return (
+                            <span
+                              key={d.localId}
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                isPend
+                                  ? "bg-amber-50 border-amber-200 text-amber-800"
+                                  : d.payment_status === "failed" || d.cheque_status === "bounced"
+                                  ? "bg-rose-50 border-rose-200 text-rose-700"
+                                  : "bg-white border-emerald-200 text-emerald-800"
+                              }`}
+                            >
+                              #{idx + 1} {d.payment_mode}: {formatCurrency(amt)}
+                              {isPend ? " [Pending]" : ""}
+                            </span>
+                          );
+                        })}
+                      </div>
+                      {hasVoucherMismatch && (
+                        <div className="text-[11px] font-bold text-rose-700 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>
+                            Entries sum ({formatCurrency(entriesTotalAmount)}) differs from Total ({formatCurrency(effectiveVoucherAmount)}).
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Voucher Notes (optional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Optional remarks for supplier ledger..."
+                        value={payNotes}
+                        onChange={(e) => setPayNotes(e.target.value)}
+                        className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* RIGHT PANEL: Multi-Mode Payment Entries */}
+                  <div className="lg:col-span-8 space-y-3">
+                    <div className="flex items-center justify-between px-1">
+                      <div className="font-bold text-slate-800 uppercase tracking-wider text-[11px]">
+                        Payment Entries ({draftEntries.length})
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddDraftEntry}
+                        data-testid="add-supplier-payment-mode-btn"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-xs transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Payment Mode</span>
+                      </button>
+                    </div>
+
+                    {draftEntries.map((entry, idx) => (
+                      <PaymentEntryCard
+                        key={entry.localId}
+                        index={idx}
+                        entry={entry}
+                        direction="outgoing"
+                        canRemove={draftEntries.length > 1}
+                        paymentModes={paymentModes}
+                        upiProviders={upiProviders}
+                        bankAccounts={bankAccounts}
+                        isAdmin={isAdmin}
+                        onChange={(updated) => handleUpdateDraftEntry(entry.localId, updated)}
+                        onRemove={() => handleRemoveDraftEntry(entry.localId)}
+                        onOpenManageModes={() => setShowPayModesModal(true)}
+                        onOpenManageBankAccounts={(accountId, editMode) =>
+                          setBankModalTarget({
+                            entryLocalId: entry.localId,
+                            editAccountId: editMode ? accountId : undefined,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              {paySupplierId && getSupplierOutstandingBills(paySupplierId).length > 0 && (
+              <div className="flex items-center justify-end gap-2 px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50/80 text-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddPaymentModal(false);
+                    setEditingSupplierPayment(null);
+                  }}
+                  className="px-4 py-2 border border-slate-200 bg-white rounded-lg text-slate-600 hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="save-supplier-payment-btn"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shadow-sm inline-flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>
+                    {editingSupplierPayment
+                      ? "Update Voucher & Reconcile Ledger"
+                      : "Save Payment Voucher"}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Cheque / Pending Verification Status Modal (Supplier Payments) */}
+      {statusModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">Update Supplier Payment Status</h3>
+                <p className="text-[11px] text-slate-500">
+                  {statusModalTarget.payment.voucher_number} • {statusModalTarget.mode} •{" "}
+                  {formatCurrency(statusModalTarget.amount)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusModalTarget(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEntryStatusUpdate} className="space-y-3 text-xs">
+              {statusModalTarget.mode.toUpperCase() === "CHEQUE" ? (
+                <>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Cheque Clearing Status
+                    </label>
+                    <select
+                      value={nextChequeStatus}
+                      onChange={(e) => setNextChequeStatus(e.target.value as ChequeStatus)}
+                      data-testid="supplier-modal-cheque-status-select"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+                    >
+                      <option value="received">Issued (Not Presented)</option>
+                      <option value="deposited">Presented in Bank (In Clearing)</option>
+                      <option value="cleared">Cleared (Debit Bank &amp; Supplier Ledger)</option>
+                      <option value="bounced">Bounced / Cancelled</option>
+                    </select>
+                  </div>
+                  {nextChequeStatus === "deposited" && (
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Presentation / Deposit Date
+                      </label>
+                      <input
+                        type="date"
+                        value={nextDepositDate}
+                        onChange={(e) => setNextDepositDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Link to Specific Purchase Bill (Optional)
+                    Verification Status
                   </label>
                   <select
-                    value={payDirectBillId}
-                    onChange={(e) => setPayDirectBillId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 font-medium"
+                    value={nextPayStatus}
+                    onChange={(e) => setNextPayStatus(e.target.value as PaymentEntryStatus)}
+                    data-testid="supplier-modal-payment-status-select"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
                   >
-                    <option value="">Leave Unallocated (Or Allocate Later)</option>
-                    {getSupplierOutstandingBills(paySupplierId).map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.purchase_number} ({b.supplier_invoice_number}) — Due:{" "}
-                        {formatCurrency(b.settlement.remaining_balance)}
-                      </option>
-                    ))}
+                    <option value="confirmed">Confirmed (Debited)</option>
+                    <option value="pending">Pending Confirmation</option>
+                    <option value="failed">Failed</option>
                   </select>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Payment Date *</label>
-                  <input
-                    type="date"
-                    required
-                    max={getTodayDateString()}
-                    value={payDate}
-                    onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Payment Mode *</label>
-                  <select
-                    value={payMode}
-                    onChange={(e) => setPayMode(e.target.value as PaymentMode)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-semibold"
-                  >
-                    {paymentModes
-                      .filter((m) => m.isActive)
-                      .map((m) => (
-                        <option key={m.id} value={m.code}>
-                          {m.label} ({m.code})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              </div>
-
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Amount Paid (₹) *
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  placeholder="0.00"
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm font-bold text-emerald-700"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Reference / UTR / Cheque No.
+                  Audit Note (optional)
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. SBI NEFT Ref..."
-                  value={payRef}
-                  onChange={(e) => setPayRef(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                  placeholder="e.g. Cleared via SBI Clearing batch #42"
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowAddPaymentModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                  onClick={() => setStatusModalTarget(null)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                  data-testid="save-supplier-status-update-btn"
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                 >
-                  Save Payment Voucher
+                  Update &amp; Reconcile Ledger
                 </button>
               </div>
             </form>
@@ -2678,6 +3423,44 @@ export default function PurchasesWorkspace({
           </div>
         </div>
       )}
+
+      {/* Admin Payment Modes Manager */}
+      <PaymentModeManagerModal
+        isOpen={showPayModesModal}
+        onClose={() => {
+          setShowPayModesModal(false);
+          loadData();
+        }}
+        onModeCreated={(m) => {
+          setDraftEntries((prev) =>
+            prev.length > 0 ? prev.map((e, i) => (i === 0 ? { ...e, payment_mode: m.code as PaymentMode } : e)) : prev
+          );
+          loadData();
+        }}
+      />
+
+      {/* Owner/Admin Bank Account Add/Edit Modal */}
+      <BankAccountManagerModal
+        isOpen={!!bankModalTarget}
+        initialEditAccountId={bankModalTarget?.editAccountId}
+        onClose={() => setBankModalTarget(null)}
+        onAccountSaved={(acc) => {
+          loadData();
+          if (bankModalTarget?.entryLocalId) {
+            setDraftEntries((prev) =>
+              prev.map((e) =>
+                e.localId === bankModalTarget.entryLocalId
+                  ? {
+                      ...e,
+                      receiving_account_id: acc.id,
+                      bank_name: acc.bank_name,
+                    }
+                  : e
+              )
+            );
+          }
+        }}
+      />
     </div>
   );
 }

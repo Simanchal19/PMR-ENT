@@ -9,6 +9,8 @@ import {
   getCementBrands,
   getRodSizes,
   getPaymentModes,
+  getBusinessBankAccounts,
+  getUpiProviders,
   getHardwareItems,
   calculateInventoryStock,
   getStoredUserRole,
@@ -23,6 +25,11 @@ import {
   HardwareItem,
   PaymentMode,
   PaymentModeOption,
+  BusinessBankAccount,
+  UpiProviderOption,
+  BankTransferType,
+  ChequeStatus,
+  PaymentEntryStatus,
   StockItemSummary,
 } from "@/lib/types";
 import { formatCurrency, getTodayDateString, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
@@ -123,8 +130,19 @@ export default function CreatePurchaseBillPage() {
   // Immediate Payment Option at Purchase Entry
   const [settlementType, setSettlementType] = useState<"credit" | "full" | "partial">("credit");
   const [partialPaidAmount, setPartialPaidAmount] = useState("");
-  const [paymentMode, setPaymentMode] = useState<PaymentMode>("SBI");
+  const [paymentMode, setPaymentMode] = useState<PaymentMode>("CASH");
   const [paymentRef, setPaymentRef] = useState("");
+  const [payProvider, setPayProvider] = useState("PhonePe");
+  const [payUpiId, setPayUpiId] = useState("");
+  const [payBankAccountId, setPayBankAccountId] = useState("");
+  const [payBankName, setPayBankName] = useState("");
+  const [payTransferType, setPayTransferType] = useState<BankTransferType>("NEFT");
+  const [payChequeNo, setPayChequeNo] = useState("");
+  const [payChequeDate, setPayChequeDate] = useState(getTodayDateString());
+  const [payChequeStatus, setPayChequeStatus] = useState<ChequeStatus>("received");
+  const [payEntryStatus, setPayEntryStatus] = useState<PaymentEntryStatus>("confirmed");
+  const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
+  const [upiProviders, setUpiProviders] = useState<UpiProviderOption[]>([]);
 
   // Master Catalogs & Stock
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
@@ -153,6 +171,18 @@ export default function CreatePurchaseBillPage() {
     setRodSizes(sList);
     setHardwareItems(hList);
     setPaymentModes(pModes);
+    const accts = getBusinessBankAccounts();
+    setBankAccounts(accts);
+    const upis = getUpiProviders();
+    setUpiProviders(upis);
+    if (upis.length > 0 && !upis.some((u) => u.name === payProvider)) {
+      setPayProvider(upis[0].name);
+    }
+    const activeAcct = accts.find((a) => a.is_active);
+    if (activeAcct && !payBankAccountId) {
+      setPayBankAccountId(activeAcct.id);
+      setPayBankName(activeAcct.bank_name);
+    }
 
     const stock = calculateInventoryStock();
     const cMap: Record<string, StockItemSummary> = {};
@@ -325,6 +355,67 @@ export default function CreatePurchaseBillPage() {
         ? Math.min(currentTotal, parseFloat(partialPaidAmount) || 0)
         : 0;
 
+    const selectedAcct = bankAccounts.find((b) => b.id === payBankAccountId);
+    const upperPayMode = (paymentMode || "CASH").toUpperCase().trim() as PaymentMode;
+    const isChequePay = upperPayMode === "CHEQUE";
+    const isUpiPay = upperPayMode === "UPI";
+    const isBankPay =
+      upperPayMode === "BANK_TRANSFER" ||
+      upperPayMode === "NEFT" ||
+      upperPayMode === "RTGS" ||
+      upperPayMode === "IMPS" ||
+      upperPayMode === "SBI";
+
+    if (paidNow > 0 && isChequePay) {
+      if (!payChequeNo.trim()) {
+        alert("Cheque number is required for Cheque payment.");
+        return;
+      }
+      if (!payBankName.trim()) {
+        alert("Cheque issuing bank name is required for Cheque payment.");
+        return;
+      }
+    }
+
+    const immediateEntries =
+      paidNow > 0
+        ? [
+            {
+              payment_mode: upperPayMode,
+              amount: Number(paidNow.toFixed(2)),
+              payment_status: isChequePay
+                ? ((payChequeStatus === "cleared"
+                    ? "confirmed"
+                    : payChequeStatus === "bounced"
+                    ? "failed"
+                    : "pending") as PaymentEntryStatus)
+                : payEntryStatus,
+              transaction_reference: isChequePay
+                ? payChequeNo.trim()
+                : paymentRef.trim() || undefined,
+              provider: isUpiPay ? payProvider : undefined,
+              upi_id: isUpiPay ? payUpiId.trim() || undefined : undefined,
+              receiving_account_id:
+                isUpiPay || isBankPay || isChequePay ? selectedAcct?.id || undefined : undefined,
+              receiving_account_label:
+                (isUpiPay || isBankPay || isChequePay) && selectedAcct
+                  ? `${selectedAcct.account_display_name} (${selectedAcct.account_number_masked})`
+                  : undefined,
+              bank_name:
+                isChequePay || isBankPay
+                  ? payBankName.trim() || selectedAcct?.bank_name || undefined
+                  : isUpiPay
+                  ? selectedAcct?.bank_name || undefined
+                  : undefined,
+              transfer_type: isBankPay ? payTransferType : undefined,
+              cheque_number: isChequePay ? payChequeNo.trim() : undefined,
+              cheque_date: isChequePay ? payChequeDate : undefined,
+              cheque_status: isChequePay ? payChequeStatus : undefined,
+              payment_date: dateCheck.ymd,
+            },
+          ]
+        : undefined;
+
     const billPayload: Parameters<typeof createPurchaseBill>[0] = {
       supplier_id: selectedSupplier.id,
       supplier_name: selectedSupplier.name,
@@ -351,8 +442,9 @@ export default function CreatePurchaseBillPage() {
       notes,
       items: [],
       paid_amount: paidNow,
-      payment_mode: paymentMode,
-      payment_reference: paymentRef,
+      payment_mode: upperPayMode,
+      payment_reference: isChequePay ? payChequeNo.trim() : paymentRef,
+      payment_entries: immediateEntries,
     };
 
     if (category === "cement") {
@@ -1508,65 +1600,254 @@ export default function CreatePurchaseBillPage() {
               </div>
 
               {settlementType !== "credit" && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80 text-xs">
-                  {settlementType === "partial" && (
+                <div className="space-y-3 pt-2 border-t border-slate-200/80 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {settlementType === "partial" && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          Amount Paid Now (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          required
+                          max={currentTotal}
+                          placeholder="0.00"
+                          value={partialPaidAmount}
+                          onChange={(e) => setPartialPaidAmount(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-emerald-700"
+                        />
+                      </div>
+                    )}
+
                     <div>
-                      <label className="block font-semibold text-slate-700 mb-1">
-                        Amount Paid Now (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        required
-                        max={currentTotal}
-                        placeholder="0.00"
-                        value={partialPaidAmount}
-                        onChange={(e) => setPartialPaidAmount(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-emerald-700"
-                      />
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="font-semibold text-slate-700">Payment Mode *</label>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => setShowPayModesModal(true)}
+                            className="text-[10px] font-bold text-blue-600 hover:underline"
+                          >
+                            Manage
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        value={paymentMode}
+                        onChange={(e) => {
+                          const next = e.target.value as PaymentMode;
+                          setPaymentMode(next);
+                          if (next === "CHEQUE") {
+                            setPayEntryStatus("pending");
+                          } else {
+                            setPayEntryStatus("confirmed");
+                          }
+                        }}
+                        data-testid="purchase-payment-mode-select"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
+                      >
+                        {paymentModes
+                          .filter((m) => m.isActive || m.code === paymentMode)
+                          .map((m) => (
+                            <option key={m.id} value={m.code}>
+                              {m.label} ({m.code})
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    {paymentMode !== "CHEQUE" && (
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">
+                          {paymentMode === "UPI" ? "UPI Transaction ID / UTR" : "Bank / UTR / Reference"}
+                        </label>
+                        <input
+                          type="text"
+                          placeholder={paymentMode === "UPI" ? "e.g. 432198765432" : "e.g. NEFT / Ref No."}
+                          value={paymentRef}
+                          onChange={(e) => setPaymentRef(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Mode-specific Payment Category Fields */}
+                  {paymentMode === "UPI" && (
+                    <div className="p-3 rounded-xl bg-blue-50/60 border border-blue-200 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">UPI Provider *</label>
+                        <select
+                          value={payProvider}
+                          onChange={(e) => setPayProvider(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                        >
+                          {upiProviders
+                            .filter((u) => u.isActive)
+                            .map((u) => (
+                              <option key={u.id} value={u.name}>
+                                {u.name}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Supplier UPI ID</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. supplier@ybl"
+                          value={payUpiId}
+                          onChange={(e) => setPayUpiId(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Paying Bank Account</label>
+                        <select
+                          value={payBankAccountId}
+                          onChange={(e) => {
+                            const acct = bankAccounts.find((b) => b.id === e.target.value);
+                            setPayBankAccountId(e.target.value);
+                            if (acct) setPayBankName(acct.bank_name);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                        >
+                          <option value="">-- Select Account --</option>
+                          {bankAccounts
+                            .filter((b) => b.is_active)
+                            .map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.account_display_name} ({b.account_number_masked})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Status</label>
+                        <select
+                          value={payEntryStatus}
+                          onChange={(e) => setPayEntryStatus(e.target.value as PaymentEntryStatus)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                        >
+                          <option value="confirmed">Confirmed (Debited)</option>
+                          <option value="pending">Pending Confirmation</option>
+                        </select>
+                      </div>
                     </div>
                   )}
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-slate-700">Payment Mode *</label>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setShowPayModesModal(true)}
-                          className="text-[10px] font-bold text-blue-600 hover:underline"
+                  {(paymentMode === "BANK_TRANSFER" ||
+                    paymentMode === "NEFT" ||
+                    paymentMode === "RTGS" ||
+                    paymentMode === "IMPS" ||
+                    paymentMode === "SBI") && (
+                    <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Paying Bank Account</label>
+                        <select
+                          value={payBankAccountId}
+                          onChange={(e) => {
+                            const acct = bankAccounts.find((b) => b.id === e.target.value);
+                            setPayBankAccountId(e.target.value);
+                            if (acct) setPayBankName(acct.bank_name);
+                          }}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
                         >
-                          Manage
-                        </button>
-                      )}
+                          <option value="">-- Select Account --</option>
+                          {bankAccounts
+                            .filter((b) => b.is_active)
+                            .map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.account_display_name} ({b.account_number_masked})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Bank Name</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. State Bank of India"
+                          value={payBankName}
+                          onChange={(e) => setPayBankName(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Transfer Type</label>
+                        <select
+                          value={payTransferType}
+                          onChange={(e) => setPayTransferType(e.target.value as BankTransferType)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                        >
+                          <option value="NEFT">NEFT</option>
+                          <option value="RTGS">RTGS</option>
+                          <option value="IMPS">IMPS</option>
+                          <option value="OTHER">Other Transfer</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Status</label>
+                        <select
+                          value={payEntryStatus}
+                          onChange={(e) => setPayEntryStatus(e.target.value as PaymentEntryStatus)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                        >
+                          <option value="confirmed">Confirmed (Debited)</option>
+                          <option value="pending">Pending Confirmation</option>
+                        </select>
+                      </div>
                     </div>
-                    <select
-                      value={paymentMode}
-                      onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-semibold"
-                    >
-                      {paymentModes
-                        .filter((m) => m.isActive || m.code === paymentMode)
-                        .map((m) => (
-                          <option key={m.id} value={m.code}>
-                            {m.label} ({m.code})
-                          </option>
-                        ))}
-                    </select>
-                  </div>
+                  )}
 
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Bank / UTR / Cheque Ref
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. NEFT / Cheque No."
-                      value={paymentRef}
-                      onChange={(e) => setPaymentRef(e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
-                    />
-                  </div>
+                  {paymentMode === "CHEQUE" && (
+                    <div className="p-3 rounded-xl bg-orange-50/60 border border-orange-200 grid grid-cols-1 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Cheque Number *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. 045891"
+                          value={payChequeNo}
+                          onChange={(e) => setPayChequeNo(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Issuing Bank *</label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. State Bank of India"
+                          value={payBankName}
+                          onChange={(e) => setPayBankName(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Cheque Date</label>
+                        <input
+                          type="date"
+                          value={payChequeDate}
+                          onChange={(e) => setPayChequeDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Cheque Status</label>
+                        <select
+                          value={payChequeStatus}
+                          onChange={(e) => setPayChequeStatus(e.target.value as ChequeStatus)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-bold"
+                        >
+                          <option value="received">Issued (Pending Clear)</option>
+                          <option value="deposited">Presented (In Clearing)</option>
+                          <option value="cleared">Cleared (Bank Debited)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
