@@ -1,64 +1,112 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 
 const AUTH_COOKIE = "tpm_auth_session";
 
-// Public auth routes accessible without login
+// Public auth routes (redirect to dashboard if already authenticated)
 const AUTH_ROUTES = ["/login", "/owner-login", "/manager-login", "/admin-login"];
 
-export function middleware(request: NextRequest) {
+// Public home route (accessible whether signed in or signed out)
+const PUBLIC_HOME_ROUTE = "/";
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Read auth session cookie
+  let response = NextResponse.next({
+    request: {
+      headers: request.headers,
+    },
+  });
+
+  // Verify and refresh Supabase SSR session when configured
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+  let hasSupabaseUser = true;
+
+  if (supabaseUrl && supabaseAnonKey) {
+    const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
+      cookies: {
+        get(name: string) {
+          return request.cookies.get(name)?.value;
+        },
+        set(name: string, value: string, options: CookieOptions) {
+          request.cookies.set({ name, value, ...options });
+          response = NextResponse.next({
+            request: { headers: request.headers },
+          });
+          response.cookies.set({ name, value, ...options });
+        },
+        remove(name: string, options: CookieOptions) {
+          request.cookies.set({ name, value: "", ...options });
+          response = NextResponse.next({
+            request: { headers: request.headers },
+          });
+          response.cookies.set({ name, value: "", ...options, maxAge: 0 });
+        },
+      },
+    });
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    hasSupabaseUser = Boolean(user);
+  } else {
+    hasSupabaseUser = false;
+  }
+
+  // Read portal session cookie
   const sessionCookie = request.cookies.get(AUTH_COOKIE)?.value;
-  let isAuthenticated = false;
+  let isCookieValid = false;
   let userRole = "owner";
 
   if (sessionCookie) {
     try {
       const parsed = JSON.parse(decodeURIComponent(sessionCookie));
       if (parsed?.expiresAt && parsed.expiresAt > Date.now() && parsed?.user?.role) {
-        isAuthenticated = true;
+        isCookieValid = true;
         userRole = parsed.user.role;
       }
     } catch {
-      // Invalid session cookie
-      isAuthenticated = false;
+      isCookieValid = false;
     }
   }
 
-  const isAuthRoute = AUTH_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+  const isAuthenticated = hasSupabaseUser && isCookieValid;
+  const isHomeRoute = pathname === PUBLIC_HOME_ROUTE;
+  const isAuthRoute = AUTH_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  );
 
-  // Case 1: Authenticated user visiting login pages -> redirect to appropriate dashboard
+  // Case 0: Public Home Page is always accessible without redirect
+  if (isHomeRoute) {
+    return response;
+  }
+
+  // Case 1: Authenticated user visiting login pages -> redirect to appropriate workspace
   if (isAuthenticated && isAuthRoute) {
-    const target = userRole === "admin" ? "/settings" : "/";
+    const target = userRole === "admin" ? "/settings" : "/dashboard";
     return NextResponse.redirect(new URL(target, request.url));
   }
 
-  // Case 2: Unauthenticated user visiting protected dashboard pages -> redirect to login
+  // Case 2: Unauthenticated user visiting protected pages -> redirect to login
   if (!isAuthenticated && !isAuthRoute) {
     const loginUrl = new URL("/login", request.url);
-    // Optionally preserve return path
-    if (pathname !== "/") {
+    if (pathname !== "/dashboard") {
       loginUrl.searchParams.set("from", pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+    if (sessionCookie && !hasSupabaseUser) {
+      redirectResponse.cookies.set({ name: AUTH_COOKIE, value: "", path: "/", maxAge: 0 });
+    }
+    return redirectResponse;
   }
 
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - api (API routes)
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - Static asset extensions (.png, .jpg, .svg, .css, .js, etc.)
-     */
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|css|js)$).*)",
   ],
 };
-

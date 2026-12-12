@@ -25,7 +25,6 @@ import {
   getAuditLogs,
   getBusinessProfile,
   saveBusinessProfile,
-  getEnterpriseUsers,
 } from "@/lib/storage";
 import { UserRole, AuditLog, AuthUser } from "@/lib/types";
 import { getClientSession, signOutUser } from "@/lib/auth";
@@ -126,7 +125,19 @@ export default function SettingsPage() {
 
     setRole(getStoredUserRole());
     setAuditLogs(getAuditLogs());
-    setUserCount(getEnterpriseUsers().length);
+
+    const fetchUserCount = async () => {
+      try {
+        const res = await fetch("/api/admin/users", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          setUserCount(Array.isArray(data.users) ? data.users.length : 0);
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    fetchUserCount();
 
     const session = getClientSession();
     if (session?.user) {
@@ -144,7 +155,7 @@ export default function SettingsPage() {
 
     const onDataUpdate = () => {
       setAuditLogs(getAuditLogs());
-      setUserCount(getEnterpriseUsers().length);
+      fetchUserCount();
       const p = getBusinessProfile();
       setBusinessName(p.name);
       setShortName(p.shortName || "TPM");
@@ -173,7 +184,7 @@ export default function SettingsPage() {
     if (role !== "owner" && role !== "admin") return;
     if (confirmText.trim().toUpperCase() !== "RESET") return;
     resetAllDataToSeed();
-    window.location.href = "/";
+    window.location.href = "/dashboard";
   };
 
   const handleSave = (e: React.FormEvent) => {

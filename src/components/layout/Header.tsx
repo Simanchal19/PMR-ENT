@@ -138,7 +138,7 @@ export default function Header() {
       <div className="md:hidden px-3.5 py-2 space-y-1.5">
         {/* First Row: TPM Logo + Business Name + Logout + Hamburger Menu */}
         <div className="flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 min-w-0">
+          <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#14243A] text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0 border border-blue-500/30">
               {businessProfile.shortName || "TPM"}
             </div>
@@ -174,7 +174,7 @@ export default function Header() {
         </div>
 
         {/* Second Row: Compact Dashboard Title (When on Dashboard) */}
-        {pathname === "/" && (
+        {pathname === "/dashboard" && (
           <div className="pt-1 border-t border-slate-100 flex items-center justify-between min-w-0">
             <h1 className="text-xs font-bold text-[#14243A] tracking-tight truncate">
               Financial & Operations Dashboard

@@ -170,7 +170,7 @@ export default function Sidebar() {
 
   const isNavItemActive = (href: string): boolean => {
     if (!pathname) return false;
-    if (href === "/") return pathname === "/";
+    if (href === "/dashboard") return pathname === "/dashboard";
     if (href === "/sales") {
       return pathname === "/sales" || (pathname.startsWith("/sales/") && !pathname.startsWith("/sales/new"));
     }
@@ -199,7 +199,7 @@ export default function Sidebar() {
   };
 
   const renderNavigation = (isCollapsedRail: boolean, closeMobileOnNav: boolean) => {
-    const isDashActive = isNavItemActive("/");
+    const isDashActive = isNavItemActive("/dashboard");
     const isDailyRecordsActive = isNavItemActive("/daily-records");
     return (
       <nav className={`flex-1 py-2.5 space-y-2 overflow-y-auto ${isCollapsedRail ? "px-2" : "px-3"}`}>
@@ -211,7 +211,7 @@ export default function Sidebar() {
             </div>
           )}
           <Link
-            href="/"
+            href="/dashboard"
             title="Dashboard"
             onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
             className={`flex items-center ${

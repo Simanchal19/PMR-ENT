@@ -15,16 +15,16 @@ import {
   CheckCircle2, 
   Loader2, 
   KeyRound,
-  Sparkles
+  ArrowLeft
 } from "lucide-react";
+import Link from "next/link";
 import { BusinessProfile, PortalRole } from "@/lib/types";
 import { getBusinessProfile } from "@/lib/storage";
 import { 
   signInWithPortal, 
   requestPasswordReset, 
   PORTAL_METADATA, 
-  getClientSession,
-  ENTERPRISE_USERS
+  getClientSession
 } from "@/lib/auth";
 
 interface LoginViewProps {
@@ -67,7 +67,7 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
     setBusinessProfile(getBusinessProfile());
     const session = getClientSession();
     if (session && session.user?.role) {
-      const redirect = session.user.role === "admin" ? "/settings" : "/";
+      const redirect = session.user.role === "admin" ? "/settings" : "/dashboard";
       router.replace(redirect);
     }
   }, [router]);
@@ -88,16 +88,6 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
     setSuccessMsg(null);
   };
 
-  const handleQuickFill = (role: PortalRole) => {
-    const preset = ENTERPRISE_USERS.find(u => u.role === role);
-    if (preset) {
-      setEmailOrUsername(preset.email);
-      setPassword("Password@123");
-      setErrorMsg(null);
-      setSuggestedPortal(null);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -115,13 +105,9 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
 
       if (!res.success) {
         setErrorMsg(res.error || "Authentication failed. Please verify your credentials.");
-        
-        const inputLower = emailOrUsername.trim().toLowerCase();
-        const matchedUser = ENTERPRISE_USERS.find(
-          u => u.email.toLowerCase() === inputLower || u.username.toLowerCase() === inputLower || u.allowedUsernames.includes(inputLower)
-        );
-        if (matchedUser && (matchedUser.role === "owner" || matchedUser.role === "manager" || matchedUser.role === "admin")) {
-          setSuggestedPortal(matchedUser.role as PortalRole);
+
+        if (res.suggestedPortal) {
+          setSuggestedPortal(res.suggestedPortal);
         }
 
         setIsLoading(false);
@@ -131,7 +117,7 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
       setSuccessMsg(`Welcome, ${res.user?.fullName}!`);
 
       const returnUrl = searchParams.get("from");
-      const target = returnUrl || res.redirectTo || "/";
+      const target = returnUrl || res.redirectTo || "/dashboard";
 
       setTimeout(() => {
         window.location.href = target;
@@ -188,6 +174,17 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
         {/* ===================================================================== */}
         <div className="w-full max-w-[420px] shrink-0 bg-white text-slate-900 rounded-3xl p-5 sm:p-8 lg:p-9 shadow-2xl border border-slate-100/90 relative z-20">
           
+          {/* Back to Home Link */}
+          <div className="mb-4">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Home</span>
+            </Link>
+          </div>
+
           {/* Brand Header */}
           <div className="flex items-center gap-3 mb-5 sm:mb-6">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#14243A] to-blue-700 text-white font-black flex items-center justify-center text-sm shadow-md shadow-blue-900/20 shrink-0">
@@ -282,25 +279,25 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
 
           {/* Sign In Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Email / Username Field */}
+            {/* Email Field */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email or Username
+                Email Address
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Mail className="w-4 h-4" />
                 </div>
                 <input
-                  type="text"
+                  type="email"
                   required
-                  autoComplete="username"
+                  autoComplete="email"
                   autoCapitalize="none"
                   autoCorrect="off"
                   inputMode="email"
                   value={emailOrUsername}
                   onChange={(e) => setEmailOrUsername(e.target.value)}
-                  placeholder="username@pramodmaharaj.in"
+                  placeholder="name@company.com"
                   className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium text-slate-900 text-base sm:text-sm transition-all placeholder:text-slate-400"
                 />
               </div>
@@ -387,47 +384,9 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
             </button>
           </form>
 
-          {/* Quick Demo Credentials Pill Shortcuts */}
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col items-center gap-2">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
-              <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
-              <span>Tap to autofill demo account:</span>
-            </div>
-            <div className="flex items-center justify-center gap-2 w-full">
-              <button
-                type="button"
-                onClick={() => { handleTabChange("owner"); handleQuickFill("owner"); }}
-                className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-all border ${
-                  activePortal === "owner" 
-                    ? "bg-blue-50 border-blue-200 text-blue-700 shadow-xs" 
-                    : "bg-slate-50 border-slate-200/80 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                Owner
-              </button>
-              <button
-                type="button"
-                onClick={() => { handleTabChange("manager"); handleQuickFill("manager"); }}
-                className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-all border ${
-                  activePortal === "manager" 
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-700 shadow-xs" 
-                    : "bg-slate-50 border-slate-200/80 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                Manager
-              </button>
-              <button
-                type="button"
-                onClick={() => { handleTabChange("admin"); handleQuickFill("admin"); }}
-                className={`flex-1 py-1 px-2 rounded-lg text-[11px] font-semibold transition-all border ${
-                  activePortal === "admin" 
-                    ? "bg-purple-50 border-purple-200 text-purple-700 shadow-xs" 
-                    : "bg-slate-50 border-slate-200/80 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                Admin
-              </button>
-            </div>
+          <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-medium">
+            <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
+            <span>Authenticated via Supabase Access Control</span>
           </div>
         </div>
 
@@ -618,7 +577,7 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
                   required
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="owner@pramodmaharaj.in"
+                  placeholder="you@company.com"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-xs"
                 />
               </div>

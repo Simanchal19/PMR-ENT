@@ -21,16 +21,10 @@ import {
   UserCheck,
   UserX,
   Search,
+  Loader2,
 } from "lucide-react";
-import { UserRole, EnterpriseUserRecord, AuthUser } from "@/lib/types";
-import {
-  getEnterpriseUsers,
-  createEnterpriseUser,
-  updateEnterpriseUser,
-  updateUserPassword,
-  toggleUserStatus,
-  deleteEnterpriseUser,
-} from "@/lib/storage";
+import { UserRole, AuthUser } from "@/lib/types";
+import { addAuditLog } from "@/lib/storage";
 
 interface Props {
   role: UserRole;
@@ -38,7 +32,10 @@ interface Props {
 }
 
 export default function UserManagementSection({ role, currentUser }: Props) {
-  const [users, setUsers] = useState<EnterpriseUserRecord[]>([]);
+  const [users, setUsers] = useState<AuthUser[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [serviceRoleConfigured, setServiceRoleConfigured] = useState(true);
   const [userSearch, setUserSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"ALL" | UserRole>("ALL");
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -46,7 +43,7 @@ export default function UserManagementSection({ role, currentUser }: Props) {
 
   // Modal States
   const [showAddEditModal, setShowAddEditModal] = useState(false);
-  const [editingUser, setEditingUser] = useState<EnterpriseUserRecord | null>(null);
+  const [editingUser, setEditingUser] = useState<AuthUser | null>(null);
   const [formData, setFormData] = useState({
     fullName: "",
     username: "",
@@ -57,27 +54,43 @@ export default function UserManagementSection({ role, currentUser }: Props) {
 
   // Password Modal
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [passwordTargetUser, setPasswordTargetUser] = useState<EnterpriseUserRecord | null>(null);
+  const [passwordTargetUser, setPasswordTargetUser] = useState<AuthUser | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswordText, setShowPasswordText] = useState(false);
 
   // Delete Modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deleteTargetUser, setDeleteTargetUser] = useState<EnterpriseUserRecord | null>(null);
+  const [deleteTargetUser, setDeleteTargetUser] = useState<AuthUser | null>(null);
 
-  const loadUsers = () => {
-    setUsers(getEnterpriseUsers());
+  const loadUsers = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch("/api/admin/users", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) {
+        if (res.status !== 403 && res.status !== 401) {
+          showNotification(data?.error || "Failed to load Supabase users.", true);
+        }
+        setUsers([]);
+        return;
+      }
+      setUsers(data.users || []);
+      setServiceRoleConfigured(data.serviceRoleConfigured !== false);
+    } catch {
+      showNotification("Unable to reach user management service.", true);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
     loadUsers();
     window.addEventListener("tpm_users_updated", loadUsers);
-    window.addEventListener("tpm_data_updated", loadUsers);
     return () => {
       window.removeEventListener("tpm_users_updated", loadUsers);
-      window.removeEventListener("tpm_data_updated", loadUsers);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const showNotification = (msg: string, isError = false) => {
@@ -110,7 +123,7 @@ export default function UserManagementSection({ role, currentUser }: Props) {
   };
 
   // Open Edit Modal
-  const handleOpenEdit = (user: EnterpriseUserRecord) => {
+  const handleOpenEdit = (user: AuthUser) => {
     setEditingUser(user);
     setFormData({
       fullName: user.fullName,
@@ -123,49 +136,69 @@ export default function UserManagementSection({ role, currentUser }: Props) {
   };
 
   // Submit Add or Edit
-  const handleSaveUser = (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingUser) {
-      // Update existing
-      const res = updateEnterpriseUser(
-        editingUser.id,
-        {
-          fullName: formData.fullName,
-          username: formData.username,
-          email: formData.email,
-          role: formData.role,
-        },
-        actorName
-      );
-      if (!res.success) {
-        showNotification(res.error || "Failed to update user.", true);
-        return;
+    setIsSubmitting(true);
+    try {
+      if (editingUser) {
+        const res = await fetch("/api/admin/users", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editingUser.id,
+            action: "update_profile",
+            fullName: formData.fullName,
+            username: formData.username,
+            email: formData.email,
+            role: formData.role,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showNotification(data?.error || "Failed to update user.", true);
+          return;
+        }
+        addAuditLog({
+          action: "UPDATE_USER",
+          entity: `User @${formData.username} (${formData.role.toUpperCase()})`,
+          actor: actorName,
+          notes: `Updated Supabase profile for "${formData.fullName}".`,
+        });
+        showNotification(`User @${formData.username} profile updated successfully!`);
+      } else {
+        const res = await fetch("/api/admin/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: formData.fullName,
+            username: formData.username,
+            email: formData.email,
+            role: formData.role,
+            password: formData.password,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showNotification(data?.error || "Failed to create user.", true);
+          return;
+        }
+        addAuditLog({
+          action: "CREATE_USER",
+          entity: `User @${formData.username} (${formData.role.toUpperCase()})`,
+          actor: actorName,
+          notes: `Created Supabase user account for "${formData.fullName}".`,
+        });
+        showNotification(`New Supabase user @${formData.username} created successfully!`);
       }
-      showNotification(`User @${formData.username} profile updated successfully!`);
-    } else {
-      // Create new
-      const res = createEnterpriseUser(
-        {
-          fullName: formData.fullName,
-          username: formData.username,
-          email: formData.email,
-          role: formData.role,
-          password: formData.password || "Password@123",
-        },
-        actorName
-      );
-      if (!res.success) {
-        showNotification(res.error || "Failed to create user.", true);
-        return;
-      }
-      showNotification(`New user @${formData.username} created successfully!`);
+      setShowAddEditModal(false);
+      window.dispatchEvent(new Event("tpm_users_updated"));
+    } finally {
+      setIsSubmitting(false);
     }
-    setShowAddEditModal(false);
-    loadUsers();
   };
 
   // Open Password Modal
-  const handleOpenPassword = (user: EnterpriseUserRecord) => {
+  const handleOpenPassword = (user: AuthUser) => {
     setPasswordTargetUser(user);
     setNewPassword("");
     setConfirmPassword("");
@@ -174,46 +207,94 @@ export default function UserManagementSection({ role, currentUser }: Props) {
   };
 
   // Submit Password Change
-  const handleSavePassword = (e: React.FormEvent) => {
+  const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!passwordTargetUser) return;
     if (newPassword !== confirmPassword) {
       showNotification("New password and confirmation do not match.", true);
       return;
     }
-    const res = updateUserPassword(passwordTargetUser.id, newPassword, actorName);
-    if (!res.success) {
-      showNotification(res.error || "Failed to update password.", true);
-      return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: passwordTargetUser.id,
+          action: "reset_password",
+          password: newPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotification(data?.error || "Failed to update password.", true);
+        return;
+      }
+      addAuditLog({
+        action: "RESET_USER_PASSWORD",
+        entity: `User @${passwordTargetUser.username}`,
+        actor: actorName,
+        notes: `Administrator updated Supabase Auth password for "${passwordTargetUser.fullName}".`,
+      });
+      showNotification(`Password for @${passwordTargetUser.username} updated successfully!`);
+      setShowPasswordModal(false);
+    } finally {
+      setIsSubmitting(false);
     }
-    showNotification(`Password for @${passwordTargetUser.username} updated successfully!`);
-    setShowPasswordModal(false);
-    loadUsers();
   };
 
   // Toggle Account Active / Inactive
-  const handleToggleStatus = (user: EnterpriseUserRecord) => {
+  const handleToggleStatus = async (user: AuthUser) => {
     const nextStatus = !user.isActive;
-    const res = toggleUserStatus(user.id, nextStatus, actorName);
-    if (!res.success) {
-      showNotification(res.error || "Cannot change account status.", true);
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: user.id,
+        action: "toggle_status",
+        isActive: nextStatus,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showNotification(data?.error || "Cannot change account status.", true);
       return;
     }
+    addAuditLog({
+      action: "TOGGLE_USER_STATUS",
+      entity: `User @${user.username}`,
+      actor: actorName,
+      notes: `Account ${nextStatus ? "activated" : "deactivated"} for "${user.fullName}".`,
+    });
     showNotification(`Account @${user.username} is now ${nextStatus ? "Active" : "Deactivated"}.`);
-    loadUsers();
+    window.dispatchEvent(new Event("tpm_users_updated"));
   };
 
   // Confirm Delete
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTargetUser) return;
-    const res = deleteEnterpriseUser(deleteTargetUser.id, actorName);
-    if (!res.success) {
-      showNotification(res.error || "Failed to delete account.", true);
-      return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`/api/admin/users?id=${encodeURIComponent(deleteTargetUser.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotification(data?.error || "Failed to delete account.", true);
+        return;
+      }
+      addAuditLog({
+        action: "DELETE_USER",
+        entity: `User @${deleteTargetUser.username}`,
+        actor: actorName,
+        notes: `Permanently deleted Supabase account for "${deleteTargetUser.fullName}".`,
+      });
+      showNotification(`Account @${deleteTargetUser.username} deleted permanently.`);
+      setShowDeleteModal(false);
+      window.dispatchEvent(new Event("tpm_users_updated"));
+    } finally {
+      setIsSubmitting(false);
     }
-    showNotification(`Account @${deleteTargetUser.username} deleted permanently.`);
-    setShowDeleteModal(false);
-    loadUsers();
   };
 
   const isAdminOrOwner = role === "admin" || role === "owner";
@@ -270,6 +351,14 @@ export default function UserManagementSection({ role, currentUser }: Props) {
       </div>
 
       {/* Notifications */}
+      {!serviceRoleConfigured && (
+        <div className="mx-5 mt-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <strong>Read-only User List:</strong> Set <code className="font-mono bg-amber-100 px-1 rounded">SUPABASE_SERVICE_ROLE_KEY</code> in your server environment (.env.local / Vercel) to create, edit, or delete Supabase Auth users from this panel.
+          </div>
+        </div>
+      )}
       {successMsg && (
         <div className="mx-5 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between animate-fadeIn">
           <div className="flex items-center gap-2">
@@ -377,7 +466,16 @@ export default function UserManagementSection({ role, currentUser }: Props) {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-slate-800">
-            {filteredUsers.length === 0 ? (
+            {isLoading ? (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Loading Supabase users...
+                  </span>
+                </td>
+              </tr>
+            ) : filteredUsers.length === 0 ? (
               <tr>
                 <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
                   No staff accounts match your search filter.
@@ -704,11 +802,12 @@ export default function UserManagementSection({ role, currentUser }: Props) {
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Email Address
+                  Email Address <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="email"
-                  placeholder="e.g. ramesh@pramodmaharaj.in"
+                  required
+                  placeholder="e.g. staff@yourcompany.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 outline-none"
@@ -723,13 +822,14 @@ export default function UserManagementSection({ role, currentUser }: Props) {
                   <input
                     type="password"
                     required
-                    placeholder="Default: Password@123"
+                    minLength={6}
+                    placeholder="Minimum 6 characters"
                     value={formData.password}
                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 outline-none"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Password can be changed anytime later by Administrator.
+                    Creates a verified Supabase Auth account with immediate sign-in access.
                   </p>
                 </div>
               )}
@@ -744,9 +844,10 @@ export default function UserManagementSection({ role, currentUser }: Props) {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-xs transition-colors"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold shadow-xs transition-colors disabled:opacity-50"
                 >
-                  {editingUser ? "Save Changes" : "Create Login"}
+                  {isSubmitting ? "Saving..." : editingUser ? "Save Changes" : "Create Login"}
                 </button>
               </div>
             </form>
@@ -788,7 +889,8 @@ export default function UserManagementSection({ role, currentUser }: Props) {
                   <input
                     type={showPasswordText ? "text" : "password"}
                     required
-                    placeholder="Enter new password (min 4 chars)"
+                    minLength={6}
+                    placeholder="Enter new password (min 6 chars)"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className="w-full pr-9 pl-3 py-2 rounded-lg border border-slate-200 bg-white font-mono focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 outline-none"
