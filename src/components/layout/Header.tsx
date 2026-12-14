@@ -15,8 +15,8 @@ import { getClientSession, signOutUser } from "@/lib/auth";
 import { Menu, LogOut, RefreshCw, Cloud, AlertTriangle } from "lucide-react";
 
 const DEFAULT_PROFILE: BusinessProfile = {
-  name: "THE PRAMOD MAHARAJ ENTERPRISES",
-  shortName: "TPM",
+  name: "SHRI SAHU SONS",
+  shortName: "SSS",
   tagline: "Building Materials, Cement, Steel & Electricals ERP",
   gstin: "",
   phone: "",

@@ -24,9 +24,31 @@ export const SYNC_SINGLETON_KEYS = [
   "tpm_supplier_slab_settings_v1",
 ] as const;
 
-// Transaction/user-owned collections where pre-sync offline entries on Device A
-// should merge into Supabase if the browser has never synced before.
-const MERGE_ON_FIRST_HYDRATE_KEYS = new Set<string>([
+const LEGACY_STORAGE_KEYS_TO_PURGE = [
+  "tpm_customers_v1",
+  "tpm_bills_v1",
+  "tpm_payments_v1",
+  "tpm_returns_v1",
+  "tpm_cash_given_v1",
+  "tpm_customers_v2",
+  "tpm_bills_v2",
+  "tpm_payments_v2",
+  "tpm_returns_v2",
+  "tpm_cash_given_v2",
+  "tpm_customers_v3",
+  "tpm_bills_v3",
+  "tpm_payments_v3",
+  "tpm_returns_v3",
+  "tpm_cash_given_v3",
+  "tpm_business_profile_v1",
+  "tpm_user_role_v1",
+  "tpm_payment_modes_4core_v1",
+  "tpm_erp_sync_hydrated_v1",
+  ...SYNC_COLLECTION_KEYS,
+  ...SYNC_SINGLETON_KEYS,
+];
+
+const MERGE_LEGACY_TRANSACTION_KEYS = new Set<string>([
   "tpm_customers_v4",
   "tpm_bills_v4",
   "tpm_payments_v4",
@@ -38,8 +60,6 @@ const MERGE_ON_FIRST_HYDRATE_KEYS = new Set<string>([
   "tpm_purchase_returns_v1",
   "tpm_estimates_v1",
 ]);
-
-const HYDRATED_MARKER_KEY = "tpm_erp_sync_hydrated_v1";
 
 export interface ErpSyncStatus {
   state: "idle" | "syncing" | "synced" | "setup_required" | "error";
@@ -53,6 +73,10 @@ interface PendingChange {
   upserts: Map<string, { recordId: string; payload: unknown; sortOrder: number }>;
   deletes: Set<string>;
 }
+
+// Authoritative client runtime state lives in RAM only (persisted in Supabase, NOT localStorage)
+const memoryCollections = new Map<string, unknown[]>();
+const memorySingletons = new Map<string, unknown>();
 
 const lastCollectionSnapshots = new Map<string, Map<string, string>>();
 const lastSingletonSnapshots = new Map<string, string>();
@@ -85,16 +109,41 @@ export function resetErpSyncClientState(): void {
     flushTimer = null;
   }
   pendingChanges.clear();
+  memoryCollections.clear();
+  memorySingletons.clear();
   lastCollectionSnapshots.clear();
   lastSingletonSnapshots.clear();
-  if (isClient()) {
-    localStorage.removeItem(HYDRATED_MARKER_KEY);
-  }
   setStatus({ state: "idle" });
 }
 
 export function registerErpBootstrapCollector(collector: () => Record<string, unknown>) {
   bootstrapCollector = collector;
+}
+
+export function readMemoryCollection<T>(collectionKey: string, fallback: () => T[]): T[] {
+  if (!isClient()) return fallback();
+  const existing = memoryCollections.get(collectionKey);
+  if (Array.isArray(existing)) {
+    return existing as T[];
+  }
+  const initial = fallback();
+  memoryCollections.set(collectionKey, initial as unknown[]);
+  return initial;
+}
+
+export function writeMemoryCollectionSilent<T>(collectionKey: string, items: T[]): void {
+  if (!isClient()) return;
+  memoryCollections.set(collectionKey, items as unknown[]);
+}
+
+export function readMemorySingleton<T>(collectionKey: string, fallback: () => T): T {
+  if (!isClient()) return fallback();
+  if (memorySingletons.has(collectionKey)) {
+    return memorySingletons.get(collectionKey) as T;
+  }
+  const initial = fallback();
+  memorySingletons.set(collectionKey, initial);
+  return initial;
 }
 
 function getRecordId(item: unknown, fallbackIdx: number, collectionKey: string): string {
@@ -110,7 +159,10 @@ function getRecordId(item: unknown, fallbackIdx: number, collectionKey: string):
   return `${collectionKey}-row-${fallbackIdx}`;
 }
 
-function buildRecordMap(collectionKey: string, items: unknown[]): Map<string, { json: string; item: unknown; idx: number }> {
+function buildRecordMap(
+  collectionKey: string,
+  items: unknown[]
+): Map<string, { json: string; item: unknown; idx: number }> {
   const map = new Map<string, { json: string; item: unknown; idx: number }>();
   items.forEach((item, idx) => {
     const id = getRecordId(item, idx, collectionKey);
@@ -137,7 +189,34 @@ function scheduleFlush() {
   flushTimer = setTimeout(() => {
     flushTimer = null;
     void flushPendingErpSync();
-  }, 120);
+  }, 25);
+}
+
+/** One-time read of legacy localStorage entries so pre-existing data migrates to Supabase before purge. */
+function readLegacyLocalCollections(): Record<string, unknown> {
+  if (!isClient()) return {};
+  const legacy: Record<string, unknown> = {};
+  try {
+    for (const key of [...SYNC_COLLECTION_KEYS, ...SYNC_SINGLETON_KEYS]) {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+      legacy[key] = JSON.parse(raw);
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return legacy;
+}
+
+function purgeAllLegacyLocalStorage(): void {
+  if (!isClient()) return;
+  try {
+    for (const key of LEGACY_STORAGE_KEYS_TO_PURGE) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage cleanup errors
+  }
 }
 
 export async function flushPendingErpSync(useKeepalive = false): Promise<void> {
@@ -184,7 +263,6 @@ export async function flushPendingErpSync(useKeepalive = false): Promise<void> {
       }
 
       if (!res.ok) {
-        // Re-queue unsent changes on transient failure
         for (const item of batch) {
           const pending = getOrCreatePendingChange(item.collectionKey);
           if (item.replace) pending.replace = true;
@@ -198,7 +276,7 @@ export async function flushPendingErpSync(useKeepalive = false): Promise<void> {
         setStatus({
           state: "error",
           lastSyncedAt: currentStatus.lastSyncedAt,
-          error: data?.error || "Failed to sync changes to Supabase.",
+          error: data?.error || "Failed to save changes to Supabase.",
         });
         return;
       }
@@ -221,7 +299,7 @@ export async function flushPendingErpSync(useKeepalive = false): Promise<void> {
       setStatus({
         state: "error",
         lastSyncedAt: currentStatus.lastSyncedAt,
-        error: err?.message || "Network error during sync.",
+        error: err?.message || "Network error while saving to Supabase.",
       });
     }
   })();
@@ -242,22 +320,15 @@ export function persistSyncedCollection<T>(
   if (!isClient()) return;
 
   if (!options?.skipRemoteSync && !lastCollectionSnapshots.has(collectionKey)) {
-    const prevRaw = localStorage.getItem(collectionKey);
+    const prevArr = memoryCollections.get(collectionKey);
     const prevSnap = new Map<string, string>();
-    if (prevRaw) {
-      try {
-        const parsed = JSON.parse(prevRaw);
-        if (Array.isArray(parsed)) {
-          buildRecordMap(collectionKey, parsed).forEach((v, k) => prevSnap.set(k, v.json));
-        }
-      } catch {
-        // Ignore corrupt previous state
-      }
+    if (Array.isArray(prevArr)) {
+      buildRecordMap(collectionKey, prevArr).forEach((v, k) => prevSnap.set(k, v.json));
     }
     lastCollectionSnapshots.set(collectionKey, prevSnap);
   }
 
-  localStorage.setItem(collectionKey, JSON.stringify(items));
+  memoryCollections.set(collectionKey, items as unknown[]);
   window.dispatchEvent(new Event("tpm_data_updated"));
 
   if (options?.skipRemoteSync) return;
@@ -279,9 +350,10 @@ export function persistSyncedCollection<T>(
     const isNew = !prevSnap.has(recordId);
     const changed = options?.replace || prevSnap.get(recordId) !== entry.json;
     if (changed) {
-      const sortOrder = !options?.replace && isNew && entry.idx === 0 && prevSnap.size > 0
-        ? nowOrder
-        : entry.idx;
+      const sortOrder =
+        !options?.replace && isNew && entry.idx === 0 && prevSnap.size > 0
+          ? nowOrder
+          : entry.idx;
       pending.deletes.delete(recordId);
       pending.upserts.set(recordId, {
         recordId,
@@ -313,12 +385,12 @@ export function persistSyncedSingleton<T>(
 ): void {
   if (!isClient()) return;
 
-  const serialized = JSON.stringify(value);
-  localStorage.setItem(collectionKey, serialized);
+  memorySingletons.set(collectionKey, value);
   window.dispatchEvent(new Event("tpm_data_updated"));
 
   if (options?.skipRemoteSync) return;
 
+  const serialized = JSON.stringify(value);
   if (lastSingletonSnapshots.get(collectionKey) !== serialized) {
     lastSingletonSnapshots.set(collectionKey, serialized);
     const pending = getOrCreatePendingChange(collectionKey);
@@ -335,6 +407,7 @@ export function persistSyncedSingleton<T>(
 export function clearSyncedCollections(collectionKeys: string[]): void {
   if (!isClient()) return;
   for (const key of collectionKeys) {
+    memoryCollections.set(key, []);
     lastCollectionSnapshots.set(key, new Map());
     const pending = getOrCreatePendingChange(key);
     pending.replace = true;
@@ -342,23 +415,6 @@ export function clearSyncedCollections(collectionKeys: string[]): void {
     pending.deletes.clear();
   }
   scheduleFlush();
-}
-
-function collectLocalCollectionsSnapshot(): Record<string, unknown> {
-  if (bootstrapCollector) {
-    return bootstrapCollector();
-  }
-  const snapshot: Record<string, unknown> = {};
-  for (const key of [...SYNC_COLLECTION_KEYS, ...SYNC_SINGLETON_KEYS]) {
-    const raw = localStorage.getItem(key);
-    if (!raw) continue;
-    try {
-      snapshot[key] = JSON.parse(raw);
-    } catch {
-      // Ignore invalid JSON
-    }
-  }
-  return snapshot;
 }
 
 function recordSnapshotsFromCollections(collections: Record<string, unknown>) {
@@ -383,7 +439,6 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
   if (activePullPromise) return activePullPromise;
 
   const run = (async (): Promise<ErpSyncStatus> => {
-    // Push pending local writes first so a pull never clobbers recent edits
     if (pendingChanges.size > 0 || activeFlushPromise) {
       await flushPendingErpSync();
     }
@@ -406,25 +461,48 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
         const errStatus: ErpSyncStatus = {
           state: "error",
           lastSyncedAt: currentStatus.lastSyncedAt,
-          error: data?.error || "Unable to fetch synced ERP records.",
+          error: data?.error || "Unable to fetch ERP data from Supabase.",
         };
         setStatus(errStatus);
         return errStatus;
       }
 
+      const legacySnapshot = readLegacyLocalCollections();
+
       if (data?.setupRequired) {
+        // Hydrate RAM from any legacy localStorage without deleting until Supabase table exists
+        for (const key of SYNC_COLLECTION_KEYS) {
+          if (!memoryCollections.has(key) && Array.isArray(legacySnapshot[key])) {
+            memoryCollections.set(key, legacySnapshot[key] as unknown[]);
+          }
+        }
+        for (const key of SYNC_SINGLETON_KEYS) {
+          if (!memorySingletons.has(key) && legacySnapshot[key] && typeof legacySnapshot[key] === "object") {
+            memorySingletons.set(key, legacySnapshot[key]);
+          }
+        }
         const setupStatus: ErpSyncStatus = { state: "setup_required" };
         setStatus(setupStatus);
         return setupStatus;
       }
 
       if (!data?.initialized) {
-        // First time any device connects for this business: upload existing local data cleanly
-        const localCollections = collectLocalCollectionsSnapshot();
+        const defaults = bootstrapCollector ? bootstrapCollector() : {};
+        const bootstrapPayload: Record<string, unknown> = { ...defaults };
+
+        // Preserve any non-empty legacy localStorage collections on one-time cloud initialization
+        for (const [k, v] of Object.entries(legacySnapshot)) {
+          if (Array.isArray(v) && v.length > 0) {
+            bootstrapPayload[k] = v;
+          } else if (!Array.isArray(v) && v && typeof v === "object") {
+            bootstrapPayload[k] = v;
+          }
+        }
+
         const bootRes = await fetch("/api/erp-sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "bootstrap", collections: localCollections }),
+          body: JSON.stringify({ action: "bootstrap", collections: bootstrapPayload }),
         });
         const bootData = await bootRes.json().catch(() => null);
         if (bootData?.setupRequired) {
@@ -433,21 +511,32 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
           return setupStatus;
         }
         if (bootData?.alreadyInitialized) {
-          // Another device initialized concurrently; hydrate from it
           activePullPromise = null;
           return syncAllErpDataFromServer(true);
         }
         if (!bootRes.ok) {
           const errStatus: ErpSyncStatus = {
             state: "error",
-            error: bootData?.error || "Failed to initialize cloud sync.",
+            error: bootData?.error || "Failed to initialize Supabase storage.",
           };
           setStatus(errStatus);
           return errStatus;
         }
 
-        recordSnapshotsFromCollections(localCollections);
-        localStorage.setItem(HYDRATED_MARKER_KEY, "done");
+        for (const key of SYNC_COLLECTION_KEYS) {
+          const val = bootstrapPayload[key];
+          memoryCollections.set(key, Array.isArray(val) ? val : []);
+        }
+        for (const key of SYNC_SINGLETON_KEYS) {
+          const val = bootstrapPayload[key];
+          if (val && typeof val === "object") {
+            memorySingletons.set(key, val);
+          }
+        }
+        recordSnapshotsFromCollections(bootstrapPayload);
+        purgeAllLegacyLocalStorage();
+        window.dispatchEvent(new Event("tpm_data_updated"));
+
         const okStatus: ErpSyncStatus = {
           state: "synced",
           lastSyncedAt: new Date().toISOString(),
@@ -456,98 +545,64 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
         return okStatus;
       }
 
-      // Server has authoritative data
+      // Server has authoritative data in Supabase
       const serverCollections = (data.collections || {}) as Record<string, unknown>;
-      const wasHydratedBefore = localStorage.getItem(HYDRATED_MARKER_KEY) === "done";
-      let didLocalChange = false;
+      let didMemoryChange = false;
 
-      // On first-ever hydration on a browser, preserve any offline/pre-sync records not yet on server
-      if (!wasHydratedBefore) {
-        for (const key of Array.from(MERGE_ON_FIRST_HYDRATE_KEYS)) {
-          const localRaw = localStorage.getItem(key);
-          if (!localRaw) continue;
-          try {
-            const localArr = JSON.parse(localRaw);
-            if (!Array.isArray(localArr) || localArr.length === 0) continue;
+      // One-time rescue of legacy browser localStorage transactions before purging localStorage
+      for (const key of Array.from(MERGE_LEGACY_TRANSACTION_KEYS)) {
+        const legacyVal = legacySnapshot[key];
+        if (!Array.isArray(legacyVal) || legacyVal.length === 0) continue;
 
-            const serverArr = Array.isArray(serverCollections[key])
-              ? (serverCollections[key] as unknown[])
-              : [];
-            const serverIds = new Set(
-              serverArr.map((item, idx) => getRecordId(item, idx, key))
-            );
-            const localOnly = localArr.filter(
-              (item, idx) => !serverIds.has(getRecordId(item, idx, key))
-            );
+        const serverArr = Array.isArray(serverCollections[key])
+          ? (serverCollections[key] as unknown[])
+          : [];
+        const serverIds = new Set(serverArr.map((item, idx) => getRecordId(item, idx, key)));
+        const localOnly = legacyVal.filter(
+          (item, idx) => !serverIds.has(getRecordId(item, idx, key))
+        );
 
-            if (localOnly.length > 0) {
-              const merged = [...localOnly, ...serverArr];
-              const pending = getOrCreatePendingChange(key);
-              localOnly.forEach((item, idx) => {
-                const recId = getRecordId(item, idx, key);
-                pending.upserts.set(recId, {
-                  recordId: recId,
-                  payload: item,
-                  sortOrder: -Date.now() - (localOnly.length - idx),
-                });
-              });
-              serverCollections[key] = merged;
-            }
-          } catch {
-            // Ignore malformed local data
-          }
+        if (localOnly.length > 0) {
+          const merged = [...localOnly, ...serverArr];
+          const pending = getOrCreatePendingChange(key);
+          localOnly.forEach((item, idx) => {
+            const recId = getRecordId(item, idx, key);
+            pending.upserts.set(recId, {
+              recordId: recId,
+              payload: item,
+              sortOrder: -Date.now() - (localOnly.length - idx),
+            });
+          });
+          serverCollections[key] = merged;
         }
       }
 
       for (const key of SYNC_COLLECTION_KEYS) {
-        const hasServerKey = Object.prototype.hasOwnProperty.call(serverCollections, key);
         const targetArr = Array.isArray(serverCollections[key])
           ? (serverCollections[key] as unknown[])
           : [];
-
-        if (!hasServerKey && !wasHydratedBefore) {
-          // If server has no records for a default catalog yet, keep local catalog and push it once
-          const localRaw = localStorage.getItem(key);
-          if (localRaw) {
-            try {
-              const localArr = JSON.parse(localRaw);
-              if (Array.isArray(localArr) && localArr.length > 0) {
-                const pending = getOrCreatePendingChange(key);
-                localArr.forEach((item, idx) => {
-                  const recId = getRecordId(item, idx, key);
-                  pending.upserts.set(recId, { recordId: recId, payload: item, sortOrder: idx });
-                });
-                serverCollections[key] = localArr;
-                continue;
-              }
-            } catch {
-              // ignore
-            }
-          }
-        }
-
-        const serialized = JSON.stringify(targetArr);
-        if (localStorage.getItem(key) !== serialized) {
-          localStorage.setItem(key, serialized);
-          didLocalChange = true;
+        const prevArr = memoryCollections.get(key);
+        if (!Array.isArray(prevArr) || JSON.stringify(prevArr) !== JSON.stringify(targetArr)) {
+          memoryCollections.set(key, targetArr);
+          didMemoryChange = true;
         }
       }
 
       for (const key of SYNC_SINGLETON_KEYS) {
         const serverVal = serverCollections[key];
         if (serverVal && typeof serverVal === "object") {
-          const serialized = JSON.stringify(serverVal);
-          if (localStorage.getItem(key) !== serialized) {
-            localStorage.setItem(key, serialized);
-            didLocalChange = true;
+          const prevVal = memorySingletons.get(key);
+          if (JSON.stringify(prevVal) !== JSON.stringify(serverVal)) {
+            memorySingletons.set(key, serverVal);
+            didMemoryChange = true;
           }
         }
       }
 
       recordSnapshotsFromCollections(serverCollections);
-      localStorage.setItem(HYDRATED_MARKER_KEY, "done");
+      purgeAllLegacyLocalStorage();
 
-      if (didLocalChange) {
+      if (didMemoryChange) {
         window.dispatchEvent(new Event("tpm_data_updated"));
       }
 

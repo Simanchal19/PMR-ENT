@@ -1,8 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import Link from "next/link";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import { fetchAndSyncBusinessProfile } from "@/lib/storage";
+import {
+  syncAllErpDataFromServer,
+  getErpSyncStatus,
+  ErpSyncStatus,
+} from "@/lib/erpSync";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -16,24 +25,87 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/admin-login" ||
     pathname.startsWith("/login/");
 
+  const [isInitialSyncReady, setIsInitialSyncReady] = useState(isStandaloneRoute);
+  const [syncStatus, setSyncStatus] = useState<ErpSyncStatus>(() => getErpSyncStatus());
+
+  useEffect(() => {
+    const onSyncStatus = () => setSyncStatus(getErpSyncStatus());
+    window.addEventListener("tpm_sync_status", onSyncStatus);
+    return () => window.removeEventListener("tpm_sync_status", onSyncStatus);
+  }, []);
+
+  useEffect(() => {
+    if (isStandaloneRoute) {
+      setIsInitialSyncReady(true);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        await Promise.all([
+          fetchAndSyncBusinessProfile(),
+          syncAllErpDataFromServer(),
+        ]);
+      } finally {
+        if (!cancelled) {
+          setIsInitialSyncReady(true);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isStandaloneRoute]);
+
   if (isStandaloneRoute) {
     return (
-        <div className="min-h-screen w-full antialiased">
-          {children}
-        </div>
-        );
+      <div className="min-h-screen w-full antialiased">
+        {children}
+      </div>
+    );
   }
 
-        return (
-        <div className="min-h-screen bg-[#F5F7FA] text-[#14243A] flex flex-row antialiased w-full">
-          <Sidebar />
-          <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-            <Header />
-            <main className="flex-1 p-3.5 sm:p-5 lg:px-6 lg:py-6 xl:px-8 xl:py-7 2xl:px-10 2xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-clip">
-              {children}
-            </main>
+  return (
+    <div className="min-h-screen bg-[#F5F7FA] text-[#14243A] flex flex-row antialiased w-full">
+      <Sidebar />
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        <Header />
+        {syncStatus.state === "setup_required" && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                <strong>Supabase Sync Table Missing:</strong> Run{" "}
+                <code className="font-mono bg-amber-100 px-1 rounded">
+                  supabase/migrations/20261214000000_erp_multi_device_sync.sql
+                </code>{" "}
+                in Supabase SQL Editor so all bills &amp; data persist to Supabase.
+              </span>
+            </div>
+            <Link
+              href="/settings?section=data"
+              className="font-bold underline shrink-0 hover:text-amber-950"
+            >
+              Details
+            </Link>
           </div>
-        </div>
-        );
+        )}
+        <main className="flex-1 p-3.5 sm:p-5 lg:px-6 lg:py-6 xl:px-8 xl:py-7 2xl:px-10 2xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-clip">
+          {!isInitialSyncReady ? (
+            <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-slate-500">
+              <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
+              <div className="text-sm font-semibold text-slate-700">
+                Loading business records from Supabase...
+              </div>
+            </div>
+          ) : (
+            children
+          )}
+        </main>
+      </div>
+    </div>
+  );
 }
 

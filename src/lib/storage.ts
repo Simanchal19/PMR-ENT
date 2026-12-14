@@ -39,6 +39,8 @@ import {
   persistSyncedCollection,
   clearSyncedCollections,
   registerErpBootstrapCollector,
+  readMemoryCollection,
+  writeMemoryCollectionSilent,
   SYNC_COLLECTION_KEYS,
 } from "./erpSync";
 
@@ -70,28 +72,32 @@ function isClient(): boolean {
   return typeof window !== "undefined";
 }
 
-// Clean up old cached versions from browser localStorage
-if (isClient()) {
+let currentRoleMemory: UserRole | null = null;
+
+function readRoleFromAuthCookie(): UserRole | null {
+  if (!isClient()) return null;
   try {
-    const oldKeys = [
-      "tpm_customers_v1", "tpm_bills_v1", "tpm_payments_v1", "tpm_returns_v1", "tpm_cash_given_v1",
-      "tpm_customers_v2", "tpm_bills_v2", "tpm_payments_v2", "tpm_returns_v2", "tpm_cash_given_v2",
-      "tpm_customers_v3", "tpm_bills_v3", "tpm_payments_v3", "tpm_returns_v3", "tpm_cash_given_v3",
-    ];
-    oldKeys.forEach(k => localStorage.removeItem(k));
+    const match = document.cookie.match(/(?:^|;\s*)tpm_auth_session=([^;]+)/);
+    if (!match) return null;
+    const parsed = JSON.parse(decodeURIComponent(match[1]));
+    const r = parsed?.user?.role;
+    if (r === "owner" || r === "manager" || r === "admin" || r === "operator" || r === "viewer") {
+      return r;
+    }
   } catch {
-    // ignore in server context
+    // Ignore malformed cookie
   }
+  return null;
 }
 
 export function getStoredUserRole(): UserRole {
   if (!isClient()) return "owner";
-  return (localStorage.getItem(STORAGE_KEYS.USER_ROLE) as UserRole) || "owner";
+  return currentRoleMemory || readRoleFromAuthCookie() || "owner";
 }
 
 export function setStoredUserRole(role: UserRole) {
+  currentRoleMemory = role;
   if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.USER_ROLE, role);
     window.dispatchEvent(new Event("tpm_data_updated"));
   }
 }
@@ -124,17 +130,7 @@ const INITIAL_AUDIT_LOGS: AuditLog[] = [
 ];
 
 export function getAuditLogs(): AuditLog[] {
-  if (!isClient()) return INITIAL_AUDIT_LOGS;
-  const raw = localStorage.getItem(STORAGE_KEYS.AUDIT_LOGS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(INITIAL_AUDIT_LOGS));
-    return INITIAL_AUDIT_LOGS;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return INITIAL_AUDIT_LOGS;
-  }
+  return readMemoryCollection<AuditLog>(STORAGE_KEYS.AUDIT_LOGS, () => [...INITIAL_AUDIT_LOGS]);
 }
 
 export function saveAuditLogs(logs: AuditLog[]) {
@@ -192,23 +188,14 @@ export function generateNextCustomerCode(customers: Customer[]): string {
 }
 
 export function getCustomers(): Customer[] {
-  if (!isClient()) return normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
-  const raw = localStorage.getItem(STORAGE_KEYS.CUSTOMERS);
-  if (!raw) {
-    const seeded = normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
-    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(seeded));
-    return seeded;
+  const list = readMemoryCollection<Customer>(STORAGE_KEYS.CUSTOMERS, () =>
+    normalizeCustomerList((seedData.customers || []) as Customer[]).normalized
+  );
+  const { normalized, changed } = normalizeCustomerList(list);
+  if (changed) {
+    writeMemoryCollectionSilent(STORAGE_KEYS.CUSTOMERS, normalized);
   }
-  try {
-    const parsed = JSON.parse(raw) as Customer[];
-    const { normalized, changed } = normalizeCustomerList(parsed);
-    if (changed) {
-      localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(normalized));
-    }
-    return normalized;
-  } catch {
-    return normalizeCustomerList((seedData.customers || []) as Customer[]).normalized;
-  }
+  return normalized;
 }
 
 export function saveCustomers(customers: Customer[]) {
@@ -244,17 +231,9 @@ export function createCustomer(data: {
 }
 
 export function getBills(): Bill[] {
-  if (!isClient()) return seedData.bills as unknown as Bill[];
-  const raw = localStorage.getItem(STORAGE_KEYS.BILLS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(seedData.bills));
-    return seedData.bills as unknown as Bill[];
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return seedData.bills as unknown as Bill[];
-  }
+  return readMemoryCollection<Bill>(STORAGE_KEYS.BILLS, () => [
+    ...(seedData.bills as unknown as Bill[]),
+  ]);
 }
 
 export function saveBills(bills: Bill[]) {
@@ -262,17 +241,9 @@ export function saveBills(bills: Bill[]) {
 }
 
 export function getPayments(): Payment[] {
-  if (!isClient()) return seedData.payments as unknown as Payment[];
-  const raw = localStorage.getItem(STORAGE_KEYS.PAYMENTS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(seedData.payments));
-    return seedData.payments as unknown as Payment[];
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return seedData.payments as unknown as Payment[];
-  }
+  return readMemoryCollection<Payment>(STORAGE_KEYS.PAYMENTS, () => [
+    ...(seedData.payments as unknown as Payment[]),
+  ]);
 }
 
 export function savePayments(payments: Payment[]) {
@@ -280,17 +251,9 @@ export function savePayments(payments: Payment[]) {
 }
 
 export function getReturns(): SalesReturn[] {
-  if (!isClient()) return seedData.returns as unknown as SalesReturn[];
-  const raw = localStorage.getItem(STORAGE_KEYS.RETURNS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.RETURNS, JSON.stringify(seedData.returns));
-    return seedData.returns as unknown as SalesReturn[];
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return seedData.returns as unknown as SalesReturn[];
-  }
+  return readMemoryCollection<SalesReturn>(STORAGE_KEYS.RETURNS, () => [
+    ...(seedData.returns as unknown as SalesReturn[]),
+  ]);
 }
 
 export function saveReturns(returns: SalesReturn[]) {
@@ -433,17 +396,9 @@ export function updateSalesReturn(
 }
 
 export function getCashTransactions(): CashTransaction[] {
-  if (!isClient()) return seedData.cash_given as unknown as CashTransaction[];
-  const raw = localStorage.getItem(STORAGE_KEYS.CASH_GIVEN);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.CASH_GIVEN, JSON.stringify(seedData.cash_given));
-    return seedData.cash_given as unknown as CashTransaction[];
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return seedData.cash_given as unknown as CashTransaction[];
-  }
+  return readMemoryCollection<CashTransaction>(STORAGE_KEYS.CASH_GIVEN, () => [
+    ...(seedData.cash_given as unknown as CashTransaction[]),
+  ]);
 }
 
 export function saveCashTransactions(txs: CashTransaction[]) {
@@ -452,17 +407,7 @@ export function saveCashTransactions(txs: CashTransaction[]) {
 
 export function resetAllDataToSeed() {
   if (isClient()) {
-    const keysToRemove = [
-      "tpm_customers_v1", "tpm_bills_v1", "tpm_payments_v1", "tpm_returns_v1", "tpm_cash_given_v1",
-      "tpm_customers_v2", "tpm_bills_v2", "tpm_payments_v2", "tpm_returns_v2", "tpm_cash_given_v2",
-      "tpm_customers_v3", "tpm_bills_v3", "tpm_payments_v3", "tpm_returns_v3", "tpm_cash_given_v3",
-      STORAGE_KEYS.CUSTOMERS, STORAGE_KEYS.BILLS, STORAGE_KEYS.PAYMENTS, STORAGE_KEYS.RETURNS, STORAGE_KEYS.CASH_GIVEN, STORAGE_KEYS.AUDIT_LOGS,
-      STORAGE_KEYS.CEMENT_BRANDS, STORAGE_KEYS.ROD_SIZES, STORAGE_KEYS.PAYMENT_MODES, STORAGE_KEYS.EXPENSE_CATEGORIES,
-      STORAGE_KEYS.BUSINESS_PROFILE,
-      STORAGE_KEYS.SUPPLIERS, STORAGE_KEYS.PURCHASE_BILLS, STORAGE_KEYS.SUPPLIER_PAYMENTS, STORAGE_KEYS.PURCHASE_RETURNS,
-      STORAGE_KEYS.ESTIMATES
-    ];
-    keysToRemove.forEach(k => localStorage.removeItem(k));
+    businessProfileMemory = null;
     clearSyncedCollections([...SYNC_COLLECTION_KEYS]);
     window.dispatchEvent(new Event("tpm_data_updated"));
   }
@@ -2419,18 +2364,10 @@ export const INITIAL_EXPENSE_CATEGORIES: ExpenseCategoryOption[] = [
 /* ---------------- CEMENT BRANDS CRUD ---------------- */
 
 export function getCementBrands(): CementBrand[] {
-  if (!isClient()) return INITIAL_CEMENT_BRANDS;
-  const raw = localStorage.getItem(STORAGE_KEYS.CEMENT_BRANDS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.CEMENT_BRANDS, JSON.stringify(INITIAL_CEMENT_BRANDS));
-    return INITIAL_CEMENT_BRANDS;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_CEMENT_BRANDS;
-  } catch {
-    return INITIAL_CEMENT_BRANDS;
-  }
+  const list = readMemoryCollection<CementBrand>(STORAGE_KEYS.CEMENT_BRANDS, () => [
+    ...INITIAL_CEMENT_BRANDS,
+  ]);
+  return list.length > 0 ? list : INITIAL_CEMENT_BRANDS;
 }
 
 export function saveCementBrands(brands: CementBrand[]): void {
@@ -2542,18 +2479,10 @@ export function deleteCementBrand(
 /* ---------------- ROD / STEEL SIZES CRUD ---------------- */
 
 export function getRodSizes(): RodSize[] {
-  if (!isClient()) return INITIAL_ROD_SIZES;
-  const raw = localStorage.getItem(STORAGE_KEYS.ROD_SIZES);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.ROD_SIZES, JSON.stringify(INITIAL_ROD_SIZES));
-    return INITIAL_ROD_SIZES;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_ROD_SIZES;
-  } catch {
-    return INITIAL_ROD_SIZES;
-  }
+  const list = readMemoryCollection<RodSize>(STORAGE_KEYS.ROD_SIZES, () => [
+    ...INITIAL_ROD_SIZES,
+  ]);
+  return list.length > 0 ? list : INITIAL_ROD_SIZES;
 }
 
 export function saveRodSizes(sizes: RodSize[]): void {
@@ -2665,18 +2594,10 @@ export function deleteRodSize(
 /* ---------------- HARDWARE / ELECTRICAL ITEMS CRUD ---------------- */
 
 export function getHardwareItems(): HardwareItem[] {
-  if (!isClient()) return INITIAL_HARDWARE_ITEMS;
-  const raw = localStorage.getItem(STORAGE_KEYS.HARDWARE_ITEMS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.HARDWARE_ITEMS, JSON.stringify(INITIAL_HARDWARE_ITEMS));
-    return INITIAL_HARDWARE_ITEMS;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_HARDWARE_ITEMS;
-  } catch {
-    return INITIAL_HARDWARE_ITEMS;
-  }
+  const list = readMemoryCollection<HardwareItem>(STORAGE_KEYS.HARDWARE_ITEMS, () => [
+    ...INITIAL_HARDWARE_ITEMS,
+  ]);
+  return list.length > 0 ? list : INITIAL_HARDWARE_ITEMS;
 }
 
 export function saveHardwareItems(items: HardwareItem[]): void {
@@ -2790,61 +2711,29 @@ export function deleteHardwareItem(
 /* ---------------- PAYMENT MODES CRUD ---------------- */
 
 const CORE_PAYMENT_MODE_ORDER = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] as const;
-const PAYMENT_MODES_4CORE_MIGRATION_KEY = "tpm_payment_modes_4core_v1";
 
 export function getPaymentModes(): PaymentModeOption[] {
-  if (!isClient()) return INITIAL_PAYMENT_MODES;
-  const raw = localStorage.getItem(STORAGE_KEYS.PAYMENT_MODES);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(INITIAL_PAYMENT_MODES));
-    localStorage.setItem(PAYMENT_MODES_4CORE_MIGRATION_KEY, "done");
-    return INITIAL_PAYMENT_MODES;
-  }
-  try {
-    const parsed = JSON.parse(raw) as PaymentModeOption[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_PAYMENT_MODES;
+  const stored = readMemoryCollection<PaymentModeOption>(STORAGE_KEYS.PAYMENT_MODES, () => [
+    ...INITIAL_PAYMENT_MODES,
+  ]);
+  if (!stored.length) return INITIAL_PAYMENT_MODES;
 
-    // Ensure all preset records exist in stored list for legacy compatibility
-    const existingCodes = new Set(parsed.map((m) => (m.code || "").toUpperCase().trim()));
-    const missingPresets = INITIAL_PAYMENT_MODES.filter((m) => !existingCodes.has(m.code));
-    let merged = missingPresets.length > 0 ? [...parsed, ...missingPresets] : parsed;
-    let changed = missingPresets.length > 0;
+  const existingCodes = new Set(stored.map((m) => (m.code || "").toUpperCase().trim()));
+  const missingPresets = INITIAL_PAYMENT_MODES.filter((m) => !existingCodes.has(m.code));
+  if (missingPresets.length === 0) return stored;
 
-    // One-time migration to simplify the active dropdown to the 4 core payment modes
-    if (localStorage.getItem(PAYMENT_MODES_4CORE_MIGRATION_KEY) !== "done") {
-      const presetByCode = new Map(INITIAL_PAYMENT_MODES.map((m) => [m.code, m]));
-      merged = merged
-        .map((m) => {
-          const code = (m.code || "").toUpperCase().trim();
-          const preset = presetByCode.get(code);
-          if (!preset) return m;
-          return {
-            ...m,
-            label: preset.label,
-            isActive: preset.isActive,
-          };
-        })
-        .sort((a, b) => {
-          const codeA = (a.code || "").toUpperCase().trim();
-          const codeB = (b.code || "").toUpperCase().trim();
-          const idxA = CORE_PAYMENT_MODE_ORDER.indexOf(codeA as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
-          const idxB = CORE_PAYMENT_MODE_ORDER.indexOf(codeB as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
-          if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-          if (idxA !== -1) return -1;
-          if (idxB !== -1) return 1;
-          return 0;
-        });
-      changed = true;
-      localStorage.setItem(PAYMENT_MODES_4CORE_MIGRATION_KEY, "done");
-    }
-
-    if (changed) {
-      localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(merged));
-    }
-    return merged;
-  } catch {
-    return INITIAL_PAYMENT_MODES;
-  }
+  const merged = [...stored, ...missingPresets].sort((a, b) => {
+    const codeA = (a.code || "").toUpperCase().trim();
+    const codeB = (b.code || "").toUpperCase().trim();
+    const idxA = CORE_PAYMENT_MODE_ORDER.indexOf(codeA as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
+    const idxB = CORE_PAYMENT_MODE_ORDER.indexOf(codeB as (typeof CORE_PAYMENT_MODE_ORDER)[number]);
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    return 0;
+  });
+  writeMemoryCollectionSilent(STORAGE_KEYS.PAYMENT_MODES, merged);
+  return merged;
 }
 
 export function savePaymentModes(modes: PaymentModeOption[]): void {
@@ -2949,18 +2838,9 @@ export function deletePaymentMode(
 /* ---------------- BUSINESS BANK ACCOUNTS CRUD ---------------- */
 
 export function getBusinessBankAccounts(): BusinessBankAccount[] {
-  if (!isClient()) return INITIAL_BANK_ACCOUNTS;
-  const raw = localStorage.getItem(STORAGE_KEYS.BANK_ACCOUNTS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.BANK_ACCOUNTS, JSON.stringify(INITIAL_BANK_ACCOUNTS));
-    return INITIAL_BANK_ACCOUNTS;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_BANK_ACCOUNTS;
-  } catch {
-    return INITIAL_BANK_ACCOUNTS;
-  }
+  return readMemoryCollection<BusinessBankAccount>(STORAGE_KEYS.BANK_ACCOUNTS, () => [
+    ...INITIAL_BANK_ACCOUNTS,
+  ]);
 }
 
 export function saveBusinessBankAccounts(accounts: BusinessBankAccount[]): void {
@@ -3073,18 +2953,10 @@ export function updateBusinessBankAccount(
 /* ---------------- UPI PROVIDERS CRUD ---------------- */
 
 export function getUpiProviders(): UpiProviderOption[] {
-  if (!isClient()) return INITIAL_UPI_PROVIDERS;
-  const raw = localStorage.getItem(STORAGE_KEYS.UPI_PROVIDERS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.UPI_PROVIDERS, JSON.stringify(INITIAL_UPI_PROVIDERS));
-    return INITIAL_UPI_PROVIDERS;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_UPI_PROVIDERS;
-  } catch {
-    return INITIAL_UPI_PROVIDERS;
-  }
+  const list = readMemoryCollection<UpiProviderOption>(STORAGE_KEYS.UPI_PROVIDERS, () => [
+    ...INITIAL_UPI_PROVIDERS,
+  ]);
+  return list.length > 0 ? list : INITIAL_UPI_PROVIDERS;
 }
 
 export function saveUpiProviders(providers: UpiProviderOption[]): void {
@@ -3190,18 +3062,10 @@ export function deleteUpiProvider(
 /* ---------------- EXPENSE CATEGORIES CRUD ---------------- */
 
 export function getExpenseCategories(): ExpenseCategoryOption[] {
-  if (!isClient()) return INITIAL_EXPENSE_CATEGORIES;
-  const raw = localStorage.getItem(STORAGE_KEYS.EXPENSE_CATEGORIES);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.EXPENSE_CATEGORIES, JSON.stringify(INITIAL_EXPENSE_CATEGORIES));
-    return INITIAL_EXPENSE_CATEGORIES;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : INITIAL_EXPENSE_CATEGORIES;
-  } catch {
-    return INITIAL_EXPENSE_CATEGORIES;
-  }
+  const list = readMemoryCollection<ExpenseCategoryOption>(STORAGE_KEYS.EXPENSE_CATEGORIES, () => [
+    ...INITIAL_EXPENSE_CATEGORIES,
+  ]);
+  return list.length > 0 ? list : INITIAL_EXPENSE_CATEGORIES;
 }
 
 export function saveExpenseCategories(cats: ExpenseCategoryOption[]): void {
@@ -3304,10 +3168,12 @@ export function deleteExpenseCategory(
 
 /* ---------------- BUSINESS PROFILE CRUD ---------------- */
 
+let businessProfileMemory: BusinessProfile | null = null;
+
 export function getBusinessProfile(): BusinessProfile {
   const fallback: BusinessProfile = {
-    name: seedData.business.name,
-    shortName: "TPM",
+    name: "SHRI SAHU SONS",
+    shortName: "SSS",
     tagline: "Building Materials, Cement, Steel & Electricals ERP",
     gstin: seedData.business.gstin,
     phone: seedData.business.phone,
@@ -3315,29 +3181,8 @@ export function getBusinessProfile(): BusinessProfile {
     address: seedData.business.address,
   };
 
-  if (!isClient()) return fallback;
-
-  const raw = localStorage.getItem(STORAGE_KEYS.BUSINESS_PROFILE);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.BUSINESS_PROFILE, JSON.stringify(fallback));
-    return fallback;
-  }
-
-  try {
-    const parsed = JSON.parse(raw);
-    return {
-      name: parsed.name || fallback.name,
-      shortName: parsed.shortName || fallback.shortName,
-      tagline: parsed.tagline !== undefined ? parsed.tagline : fallback.tagline,
-      gstin: parsed.gstin || fallback.gstin,
-      phone: parsed.phone || fallback.phone,
-      email: parsed.email || fallback.email,
-      address: parsed.address || fallback.address,
-      updatedAt: parsed.updatedAt,
-    };
-  } catch {
-    return fallback;
-  }
+  if (!isClient() || !businessProfileMemory) return fallback;
+  return businessProfileMemory;
 }
 
 export function saveBusinessProfile(
@@ -3348,7 +3193,7 @@ export function saveBusinessProfile(
   const current = getBusinessProfile();
   const nextName = (profile.name !== undefined ? profile.name : current.name).trim();
   const nextShortName = (
-    profile.shortName !== undefined ? profile.shortName : current.shortName || "TPM"
+    profile.shortName !== undefined ? profile.shortName : current.shortName || "SSS"
   )
     .trim()
     .toUpperCase()
@@ -3359,7 +3204,7 @@ export function saveBusinessProfile(
 
   const updated: BusinessProfile = {
     name: nextName || current.name,
-    shortName: nextShortName || current.shortName || "TPM",
+    shortName: nextShortName || current.shortName || "SSS",
     tagline: nextTagline,
     gstin: (profile.gstin !== undefined ? profile.gstin : current.gstin).trim().toUpperCase(),
     phone: (profile.phone !== undefined ? profile.phone : current.phone).trim(),
@@ -3369,7 +3214,7 @@ export function saveBusinessProfile(
   };
 
   if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.BUSINESS_PROFILE, JSON.stringify(updated));
+    businessProfileMemory = updated;
     window.dispatchEvent(new Event("tpm_data_updated"));
   }
 
@@ -3513,18 +3358,7 @@ export const INITIAL_SUPPLIERS: Supplier[] = [
 ];
 
 export function getSuppliers(): Supplier[] {
-  if (!isClient()) return INITIAL_SUPPLIERS;
-  const raw = localStorage.getItem(STORAGE_KEYS.SUPPLIERS);
-  if (!raw) {
-    localStorage.setItem(STORAGE_KEYS.SUPPLIERS, JSON.stringify(INITIAL_SUPPLIERS));
-    return INITIAL_SUPPLIERS;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_SUPPLIERS;
-  } catch {
-    return INITIAL_SUPPLIERS;
-  }
+  return readMemoryCollection<Supplier>(STORAGE_KEYS.SUPPLIERS, () => [...INITIAL_SUPPLIERS]);
 }
 
 export function saveSuppliers(suppliers: Supplier[]): void {
@@ -3532,15 +3366,7 @@ export function saveSuppliers(suppliers: Supplier[]): void {
 }
 
 export function getPurchaseBills(): PurchaseBill[] {
-  if (!isClient()) return [];
-  const raw = localStorage.getItem(STORAGE_KEYS.PURCHASE_BILLS);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readMemoryCollection<PurchaseBill>(STORAGE_KEYS.PURCHASE_BILLS, () => []);
 }
 
 export function savePurchaseBills(bills: PurchaseBill[]): void {
@@ -3548,15 +3374,7 @@ export function savePurchaseBills(bills: PurchaseBill[]): void {
 }
 
 export function getSupplierPayments(): SupplierPayment[] {
-  if (!isClient()) return [];
-  const raw = localStorage.getItem(STORAGE_KEYS.SUPPLIER_PAYMENTS);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readMemoryCollection<SupplierPayment>(STORAGE_KEYS.SUPPLIER_PAYMENTS, () => []);
 }
 
 export function saveSupplierPayments(payments: SupplierPayment[]): void {
@@ -3564,15 +3382,7 @@ export function saveSupplierPayments(payments: SupplierPayment[]): void {
 }
 
 export function getPurchaseReturns(): PurchaseReturn[] {
-  if (!isClient()) return [];
-  const raw = localStorage.getItem(STORAGE_KEYS.PURCHASE_RETURNS);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readMemoryCollection<PurchaseReturn>(STORAGE_KEYS.PURCHASE_RETURNS, () => []);
 }
 
 export function savePurchaseReturns(returns: PurchaseReturn[]): void {
@@ -3616,7 +3426,7 @@ export function reconcileAllSuppliers(): Supplier[] {
   });
 
   if (changed && isClient()) {
-    localStorage.setItem(STORAGE_KEYS.SUPPLIERS, JSON.stringify(updated));
+    writeMemoryCollectionSilent(STORAGE_KEYS.SUPPLIERS, updated);
   }
   return updated;
 }
@@ -5083,15 +4893,7 @@ export function calculateInventoryStock(): {
 /* ---------------- HOUSE CONSTRUCTION ESTIMATES CRUD ---------------- */
 
 export function getEstimates(): HouseEstimate[] {
-  if (!isClient()) return [];
-  const raw = localStorage.getItem(STORAGE_KEYS.ESTIMATES);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  return readMemoryCollection<HouseEstimate>(STORAGE_KEYS.ESTIMATES, () => []);
 }
 
 export function saveEstimates(estimates: HouseEstimate[]): void {
@@ -5249,43 +5051,26 @@ export function updateSupplier(
   return { success: true, supplier: updated };
 }
 
-registerErpBootstrapCollector(() => {
-  const result: Record<string, unknown> = {
-    [STORAGE_KEYS.CUSTOMERS]: getCustomers(),
-    [STORAGE_KEYS.BILLS]: getBills(),
-    [STORAGE_KEYS.PAYMENTS]: getPayments(),
-    [STORAGE_KEYS.RETURNS]: getReturns(),
-    [STORAGE_KEYS.CASH_GIVEN]: getCashTransactions(),
-    [STORAGE_KEYS.AUDIT_LOGS]: getAuditLogs(),
-    [STORAGE_KEYS.CEMENT_BRANDS]: getCementBrands(),
-    [STORAGE_KEYS.ROD_SIZES]: getRodSizes(),
-    [STORAGE_KEYS.HARDWARE_ITEMS]: getHardwareItems(),
-    [STORAGE_KEYS.PAYMENT_MODES]: getPaymentModes(),
-    [STORAGE_KEYS.BANK_ACCOUNTS]: getBusinessBankAccounts(),
-    [STORAGE_KEYS.UPI_PROVIDERS]: getUpiProviders(),
-    [STORAGE_KEYS.EXPENSE_CATEGORIES]: getExpenseCategories(),
-    [STORAGE_KEYS.SUPPLIERS]: getSuppliers(),
-    [STORAGE_KEYS.PURCHASE_BILLS]: getPurchaseBills(),
-    [STORAGE_KEYS.SUPPLIER_PAYMENTS]: getSupplierPayments(),
-    [STORAGE_KEYS.PURCHASE_RETURNS]: getPurchaseReturns(),
-    [STORAGE_KEYS.ESTIMATES]: getEstimates(),
-  };
-
-  if (isClient()) {
-    for (const extraKey of ["tpm_reward_settings_v1", "tpm_supplier_slab_settings_v1"]) {
-      const raw = localStorage.getItem(extraKey);
-      if (raw) {
-        try {
-          result[extraKey] = JSON.parse(raw);
-        } catch {
-          // ignore
-        }
-      }
-    }
-  }
-
-  return result;
-});
+registerErpBootstrapCollector(() => ({
+  [STORAGE_KEYS.CUSTOMERS]: getCustomers(),
+  [STORAGE_KEYS.BILLS]: getBills(),
+  [STORAGE_KEYS.PAYMENTS]: getPayments(),
+  [STORAGE_KEYS.RETURNS]: getReturns(),
+  [STORAGE_KEYS.CASH_GIVEN]: getCashTransactions(),
+  [STORAGE_KEYS.AUDIT_LOGS]: getAuditLogs(),
+  [STORAGE_KEYS.CEMENT_BRANDS]: getCementBrands(),
+  [STORAGE_KEYS.ROD_SIZES]: getRodSizes(),
+  [STORAGE_KEYS.HARDWARE_ITEMS]: getHardwareItems(),
+  [STORAGE_KEYS.PAYMENT_MODES]: getPaymentModes(),
+  [STORAGE_KEYS.BANK_ACCOUNTS]: getBusinessBankAccounts(),
+  [STORAGE_KEYS.UPI_PROVIDERS]: getUpiProviders(),
+  [STORAGE_KEYS.EXPENSE_CATEGORIES]: getExpenseCategories(),
+  [STORAGE_KEYS.SUPPLIERS]: getSuppliers(),
+  [STORAGE_KEYS.PURCHASE_BILLS]: getPurchaseBills(),
+  [STORAGE_KEYS.SUPPLIER_PAYMENTS]: getSupplierPayments(),
+  [STORAGE_KEYS.PURCHASE_RETURNS]: getPurchaseReturns(),
+  [STORAGE_KEYS.ESTIMATES]: getEstimates(),
+}));
 
 
 

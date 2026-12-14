@@ -6,7 +6,7 @@ import {
   getSupplierPayments,
   getSuppliers,
 } from "./storage";
-import { persistSyncedSingleton } from "./erpSync";
+import { persistSyncedSingleton, readMemorySingleton } from "./erpSync";
 import { DateRange, isDateInRange } from "./period";
 import {
   canEditRewardSettings,
@@ -73,44 +73,34 @@ function isClient(): boolean {
 }
 
 export function getSupplierSlabSettings(): RewardSettings {
-  if (!isClient()) return DEFAULT_SUPPLIER_SLAB_SETTINGS;
-  const raw = localStorage.getItem(SUPPLIER_SLAB_SETTINGS_KEY);
-  if (!raw) {
-    localStorage.setItem(
-      SUPPLIER_SLAB_SETTINGS_KEY,
-      JSON.stringify(DEFAULT_SUPPLIER_SLAB_SETTINGS)
-    );
-    return DEFAULT_SUPPLIER_SLAB_SETTINGS;
-  }
-  try {
-    const parsed = JSON.parse(raw) as Partial<RewardSettings>;
-    const tiers = Array.isArray(parsed.tiers)
-      ? parsed.tiers.map((t, idx) => ({
-          id: t.id || `sup-tier-${idx + 1}`,
-          tier_name: String(t.tier_name || "Volume Tier").trim(),
-          min_threshold: Math.max(0, Number(t.min_threshold) || 0),
-          reward_description: String(t.reward_description || "").trim(),
-          reward_type: (t.reward_type || "custom") as RewardType,
-          is_active: t.is_active !== false,
-          updated_at: t.updated_at,
-        }))
-      : DEFAULT_SUPPLIER_SLAB_TIERS;
+  const stored = readMemorySingleton<Partial<RewardSettings>>(
+    SUPPLIER_SLAB_SETTINGS_KEY,
+    () => DEFAULT_SUPPLIER_SLAB_SETTINGS
+  );
+  const tiers = Array.isArray(stored.tiers)
+    ? stored.tiers.map((t, idx) => ({
+        id: t.id || `sup-tier-${idx + 1}`,
+        tier_name: String(t.tier_name || "Volume Tier").trim(),
+        min_threshold: Math.max(0, Number(t.min_threshold) || 0),
+        reward_description: String(t.reward_description || "").trim(),
+        reward_type: (t.reward_type || "custom") as RewardType,
+        is_active: t.is_active !== false,
+        updated_at: t.updated_at,
+      }))
+    : DEFAULT_SUPPLIER_SLAB_TIERS;
 
-    return {
-      calculation_method:
-        parsed.calculation_method === "net_paid" ? "net_paid" : "net_billed",
-      financial_year_start_month:
-        Number(parsed.financial_year_start_month) >= 1 &&
-        Number(parsed.financial_year_start_month) <= 12
-          ? Number(parsed.financial_year_start_month)
-          : 4,
-      tiers,
-      updated_at: parsed.updated_at,
-      updated_by: parsed.updated_by,
-    };
-  } catch {
-    return DEFAULT_SUPPLIER_SLAB_SETTINGS;
-  }
+  return {
+    calculation_method:
+      stored.calculation_method === "net_paid" ? "net_paid" : "net_billed",
+    financial_year_start_month:
+      Number(stored.financial_year_start_month) >= 1 &&
+      Number(stored.financial_year_start_month) <= 12
+        ? Number(stored.financial_year_start_month)
+        : 4,
+    tiers,
+    updated_at: stored.updated_at,
+    updated_by: stored.updated_by,
+  };
 }
 
 export function saveSupplierSlabSettings(
