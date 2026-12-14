@@ -7,6 +7,7 @@ import {
   getStoredUserRole,
   isApprovedReturn,
 } from "./storage";
+import { persistSyncedSingleton } from "./erpSync";
 import { DateRange, isDateInRange, toYMD, ymdToDisplay } from "./period";
 import {
   Bill,
@@ -266,8 +267,7 @@ export function saveRewardSettings(
   };
 
   if (isClient()) {
-    localStorage.setItem(REWARD_SETTINGS_KEY, JSON.stringify(nextSettings));
-    window.dispatchEvent(new Event("tpm_data_updated"));
+    persistSyncedSingleton(REWARD_SETTINGS_KEY, nextSettings);
   }
 
   addAuditLog({

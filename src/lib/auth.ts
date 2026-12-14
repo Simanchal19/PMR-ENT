@@ -1,5 +1,6 @@
 import { AuthUser, AuthSession, UserRole, PortalRole } from "./types";
 import { setStoredUserRole, addAuditLog } from "./storage";
+import { flushPendingErpSync, resetErpSyncClientState } from "./erpSync";
 import { createClient, isSupabaseConfigured } from "./supabase/client";
 
 export const AUTH_COOKIE_NAME = "tpm_auth_session";
@@ -233,15 +234,6 @@ export async function signInWithPortal(params: SignInParams): Promise<AuthResult
  */
 export async function signOutUser(): Promise<void> {
   const current = getClientSession();
-  if (isSupabaseConfigured) {
-    try {
-      const supabase = createClient();
-      if (supabase) await supabase.auth.signOut();
-    } catch {
-      // Ignore signOut errors
-    }
-  }
-
   if (current) {
     addAuditLog({
       action: "USER_LOGOUT",
@@ -251,6 +243,22 @@ export async function signOutUser(): Promise<void> {
     });
   }
 
+  try {
+    await flushPendingErpSync();
+  } catch {
+    // Best-effort flush before clearing session
+  }
+
+  if (isSupabaseConfigured) {
+    try {
+      const supabase = createClient();
+      if (supabase) await supabase.auth.signOut();
+    } catch {
+      // Ignore signOut errors
+    }
+  }
+
+  resetErpSyncClientState();
   removeCookie(AUTH_COOKIE_NAME);
   setStoredUserRole("owner");
 }

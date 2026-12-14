@@ -5,8 +5,14 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
 import { getBusinessProfile, getStoredUserRole, fetchAndSyncBusinessProfile } from "@/lib/storage";
+import {
+  syncAllErpDataFromServer,
+  flushPendingErpSync,
+  getErpSyncStatus,
+  ErpSyncStatus,
+} from "@/lib/erpSync";
 import { getClientSession, signOutUser } from "@/lib/auth";
-import { Menu, LogOut } from "lucide-react";
+import { Menu, LogOut, RefreshCw, Cloud, AlertTriangle } from "lucide-react";
 
 const DEFAULT_PROFILE: BusinessProfile = {
   name: "THE PRAMOD MAHARAJ ENTERPRISES",
@@ -23,6 +29,7 @@ export default function Header() {
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(DEFAULT_PROFILE);
+  const [syncStatus, setSyncStatus] = useState<ErpSyncStatus>(() => getErpSyncStatus());
 
   useEffect(() => {
     const syncUser = () => {
@@ -38,13 +45,52 @@ export default function Header() {
         if (session.user.role) setRole(session.user.role);
       }
     };
+
+    const runCloudSync = () => {
+      void fetchAndSyncBusinessProfile();
+      void syncAllErpDataFromServer();
+    };
+
+    const onSyncStatus = () => {
+      setSyncStatus(getErpSyncStatus());
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        runCloudSync();
+      } else {
+        void flushPendingErpSync(true);
+      }
+    };
+
+    const onPageHide = () => {
+      void flushPendingErpSync(true);
+    };
+
     syncUser();
-    fetchAndSyncBusinessProfile();
+    onSyncStatus();
+    runCloudSync();
+
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        runCloudSync();
+      }
+    }, 15000);
+
     window.addEventListener("tpm_data_updated", syncUser);
+    window.addEventListener("tpm_sync_status", onSyncStatus);
     window.addEventListener("storage", syncUser);
+    window.addEventListener("focus", runCloudSync);
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      clearInterval(intervalId);
       window.removeEventListener("tpm_data_updated", syncUser);
+      window.removeEventListener("tpm_sync_status", onSyncStatus);
       window.removeEventListener("storage", syncUser);
+      window.removeEventListener("focus", runCloudSync);
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, []);
 
@@ -75,8 +121,51 @@ export default function Header() {
           </div>
         </div>
 
-        {/* Right: Logout */}
+        {/* Right: Sync Status & Logout */}
         <div className="flex items-center gap-2 shrink-0">
+          {syncStatus.state === "setup_required" ? (
+            <Link
+              href="/settings?section=data"
+              title="Run the Supabase sync table migration in Settings"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
+            >
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+              <span>Sync Setup Needed</span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                void fetchAndSyncBusinessProfile();
+                void syncAllErpDataFromServer(true);
+              }}
+              title={
+                syncStatus.state === "error"
+                  ? syncStatus.error || "Sync error — click to retry"
+                  : syncStatus.lastSyncedAt
+                  ? `Synced with Supabase (${new Date(syncStatus.lastSyncedAt).toLocaleTimeString()}) — click to refresh`
+                  : "Sync with Supabase"
+              }
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-2xs ${
+                syncStatus.state === "error"
+                  ? "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+                  : "bg-emerald-50/70 border-emerald-200/80 text-emerald-800 hover:bg-emerald-100/70"
+              }`}
+            >
+              {syncStatus.state === "syncing" ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+              )}
+              <span>
+                {syncStatus.state === "syncing"
+                  ? "Syncing..."
+                  : syncStatus.state === "error"
+                  ? "Retry Sync"
+                  : "Cloud Synced"}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleLogout}

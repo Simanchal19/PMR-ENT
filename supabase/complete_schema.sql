@@ -789,6 +789,21 @@ CREATE TABLE IF NOT EXISTS public.import_rows (
 );
 
 -- ==============================================================================
+-- 12B. MULTI-DEVICE ERP SYNC STORE
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.erp_sync_records (
+    business_id UUID NOT NULL REFERENCES public.businesses(id) ON DELETE CASCADE,
+    collection_key VARCHAR(80) NOT NULL,
+    record_id VARCHAR(180) NOT NULL,
+    payload JSONB NOT NULL,
+    sort_order BIGINT NOT NULL DEFAULT 0,
+    is_deleted BOOLEAN NOT NULL DEFAULT false,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    PRIMARY KEY (business_id, collection_key, record_id)
+);
+
+-- ==============================================================================
 -- 13. INDEXES
 -- ==============================================================================
 CREATE INDEX IF NOT EXISTS idx_profiles_business ON public.profiles(business_id);
@@ -856,6 +871,8 @@ CREATE INDEX IF NOT EXISTS idx_reward_tiers_business_active ON public.reward_tie
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON public.audit_logs(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON public.audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_erp_sync_records_biz_col ON public.erp_sync_records(business_id, collection_key, is_deleted);
+CREATE INDEX IF NOT EXISTS idx_erp_sync_records_updated ON public.erp_sync_records(business_id, updated_at DESC);
 
 -- ==============================================================================
 -- 14. updated_at TRIGGERS
@@ -869,7 +886,7 @@ DECLARE
         'customers', 'bills', 'payments', 'payment_receipts', 'payment_entries',
         'sales_returns', 'suppliers', 'purchase_bills', 'supplier_payments',
         'purchase_returns', 'cash_transactions', 'estimates',
-        'reward_settings', 'reward_tiers'
+        'reward_settings', 'reward_tiers', 'erp_sync_records'
     ];
 BEGIN
     FOREACH tbl IN ARRAY tables_with_updated_at LOOP
@@ -1085,6 +1102,7 @@ ALTER TABLE public.reward_tiers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_batches ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.import_rows ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.erp_sync_records ENABLE ROW LEVEL SECURITY;
 
 -- ==============================================================================
 -- 17. RLS POLICIES (Idempotent DROP + CREATE)
@@ -1442,6 +1460,12 @@ CREATE POLICY "Owners can manage import rows" ON public.import_rows
               AND public.current_user_role() IN ('owner', 'admin')
         )
     );
+
+-- Multi-Device ERP Sync Records
+DROP POLICY IF EXISTS "Users can sync ERP records in own business" ON public.erp_sync_records;
+CREATE POLICY "Users can sync ERP records in own business" ON public.erp_sync_records
+    FOR ALL USING (business_id = public.current_user_business_id())
+    WITH CHECK (business_id = public.current_user_business_id());
 
 -- ==============================================================================
 -- 18. SCHEMA, TABLE, SEQUENCE & FUNCTION PRIVILEGES

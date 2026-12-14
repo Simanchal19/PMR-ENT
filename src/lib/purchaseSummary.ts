@@ -6,6 +6,7 @@ import {
   getSupplierPayments,
   getSuppliers,
 } from "./storage";
+import { persistSyncedSingleton } from "./erpSync";
 import { DateRange, isDateInRange } from "./period";
 import {
   canEditRewardSettings,
@@ -155,8 +156,7 @@ export function saveSupplierSlabSettings(
   };
 
   if (isClient()) {
-    localStorage.setItem(SUPPLIER_SLAB_SETTINGS_KEY, JSON.stringify(nextSettings));
-    window.dispatchEvent(new Event("tpm_data_updated"));
+    persistSyncedSingleton(SUPPLIER_SLAB_SETTINGS_KEY, nextSettings);
   }
 
   addAuditLog({

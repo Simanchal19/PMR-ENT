@@ -35,6 +35,12 @@ import {
   HouseEstimate,
 } from "./types";
 import { DateRange, isDateInRange } from "./period";
+import {
+  persistSyncedCollection,
+  clearSyncedCollections,
+  registerErpBootstrapCollector,
+  SYNC_COLLECTION_KEYS,
+} from "./erpSync";
 
 const STORAGE_KEYS = {
   CUSTOMERS: "tpm_customers_v4",
@@ -132,10 +138,7 @@ export function getAuditLogs(): AuditLog[] {
 }
 
 export function saveAuditLogs(logs: AuditLog[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.AUDIT_LOGS, JSON.stringify(logs));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.AUDIT_LOGS, logs);
 }
 
 export function addAuditLog(entry: {
@@ -209,10 +212,7 @@ export function getCustomers(): Customer[] {
 }
 
 export function saveCustomers(customers: Customer[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(customers));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.CUSTOMERS, customers);
 }
 
 export function createCustomer(data: {
@@ -258,10 +258,7 @@ export function getBills(): Bill[] {
 }
 
 export function saveBills(bills: Bill[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify(bills));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.BILLS, bills);
 }
 
 export function getPayments(): Payment[] {
@@ -279,10 +276,7 @@ export function getPayments(): Payment[] {
 }
 
 export function savePayments(payments: Payment[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify(payments));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.PAYMENTS, payments);
 }
 
 export function getReturns(): SalesReturn[] {
@@ -300,10 +294,7 @@ export function getReturns(): SalesReturn[] {
 }
 
 export function saveReturns(returns: SalesReturn[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.RETURNS, JSON.stringify(returns));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.RETURNS, returns);
 }
 
 export function getSalesReturnById(returnId: string): SalesReturn | undefined {
@@ -456,10 +447,7 @@ export function getCashTransactions(): CashTransaction[] {
 }
 
 export function saveCashTransactions(txs: CashTransaction[]) {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.CASH_GIVEN, JSON.stringify(txs));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.CASH_GIVEN, txs);
 }
 
 export function resetAllDataToSeed() {
@@ -471,25 +459,27 @@ export function resetAllDataToSeed() {
       STORAGE_KEYS.CUSTOMERS, STORAGE_KEYS.BILLS, STORAGE_KEYS.PAYMENTS, STORAGE_KEYS.RETURNS, STORAGE_KEYS.CASH_GIVEN, STORAGE_KEYS.AUDIT_LOGS,
       STORAGE_KEYS.CEMENT_BRANDS, STORAGE_KEYS.ROD_SIZES, STORAGE_KEYS.PAYMENT_MODES, STORAGE_KEYS.EXPENSE_CATEGORIES,
       STORAGE_KEYS.BUSINESS_PROFILE,
-      STORAGE_KEYS.SUPPLIERS, STORAGE_KEYS.PURCHASE_BILLS, STORAGE_KEYS.SUPPLIER_PAYMENTS, STORAGE_KEYS.PURCHASE_RETURNS
+      STORAGE_KEYS.SUPPLIERS, STORAGE_KEYS.PURCHASE_BILLS, STORAGE_KEYS.SUPPLIER_PAYMENTS, STORAGE_KEYS.PURCHASE_RETURNS,
+      STORAGE_KEYS.ESTIMATES
     ];
     keysToRemove.forEach(k => localStorage.removeItem(k));
+    clearSyncedCollections([...SYNC_COLLECTION_KEYS]);
     window.dispatchEvent(new Event("tpm_data_updated"));
   }
 }
 
 export function clearAllData() {
   if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.BILLS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.PAYMENTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.RETURNS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.CASH_GIVEN, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.SUPPLIERS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.PURCHASE_BILLS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.SUPPLIER_PAYMENTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.PURCHASE_RETURNS, JSON.stringify([]));
-    window.dispatchEvent(new Event("tpm_data_updated"));
+    persistSyncedCollection(STORAGE_KEYS.CUSTOMERS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.BILLS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.PAYMENTS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.RETURNS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.CASH_GIVEN, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.SUPPLIERS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.PURCHASE_BILLS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.SUPPLIER_PAYMENTS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.PURCHASE_RETURNS, [], { replace: true });
+    persistSyncedCollection(STORAGE_KEYS.ESTIMATES, [], { replace: true });
   }
 }
 
@@ -2444,10 +2434,7 @@ export function getCementBrands(): CementBrand[] {
 }
 
 export function saveCementBrands(brands: CementBrand[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.CEMENT_BRANDS, JSON.stringify(brands));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.CEMENT_BRANDS, brands);
 }
 
 export function addCementBrand(
@@ -2570,10 +2557,7 @@ export function getRodSizes(): RodSize[] {
 }
 
 export function saveRodSizes(sizes: RodSize[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.ROD_SIZES, JSON.stringify(sizes));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.ROD_SIZES, sizes);
 }
 
 export function addRodSize(
@@ -2696,10 +2680,7 @@ export function getHardwareItems(): HardwareItem[] {
 }
 
 export function saveHardwareItems(items: HardwareItem[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.HARDWARE_ITEMS, JSON.stringify(items));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.HARDWARE_ITEMS, items);
 }
 
 export function addHardwareItem(
@@ -2867,10 +2848,7 @@ export function getPaymentModes(): PaymentModeOption[] {
 }
 
 export function savePaymentModes(modes: PaymentModeOption[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.PAYMENT_MODES, JSON.stringify(modes));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.PAYMENT_MODES, modes);
 }
 
 export function addPaymentMode(
@@ -2986,10 +2964,7 @@ export function getBusinessBankAccounts(): BusinessBankAccount[] {
 }
 
 export function saveBusinessBankAccounts(accounts: BusinessBankAccount[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.BANK_ACCOUNTS, JSON.stringify(accounts));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.BANK_ACCOUNTS, accounts);
 }
 
 function assertAdminOrOwner(actionName: string): string | null {
@@ -3113,10 +3088,7 @@ export function getUpiProviders(): UpiProviderOption[] {
 }
 
 export function saveUpiProviders(providers: UpiProviderOption[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.UPI_PROVIDERS, JSON.stringify(providers));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.UPI_PROVIDERS, providers);
 }
 
 export function addUpiProvider(
@@ -3233,10 +3205,7 @@ export function getExpenseCategories(): ExpenseCategoryOption[] {
 }
 
 export function saveExpenseCategories(cats: ExpenseCategoryOption[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.EXPENSE_CATEGORIES, JSON.stringify(cats));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.EXPENSE_CATEGORIES, cats);
 }
 
 export function addExpenseCategory(
@@ -3559,10 +3528,7 @@ export function getSuppliers(): Supplier[] {
 }
 
 export function saveSuppliers(suppliers: Supplier[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.SUPPLIERS, JSON.stringify(suppliers));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.SUPPLIERS, suppliers);
 }
 
 export function getPurchaseBills(): PurchaseBill[] {
@@ -3578,10 +3544,7 @@ export function getPurchaseBills(): PurchaseBill[] {
 }
 
 export function savePurchaseBills(bills: PurchaseBill[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.PURCHASE_BILLS, JSON.stringify(bills));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.PURCHASE_BILLS, bills);
 }
 
 export function getSupplierPayments(): SupplierPayment[] {
@@ -3597,10 +3560,7 @@ export function getSupplierPayments(): SupplierPayment[] {
 }
 
 export function saveSupplierPayments(payments: SupplierPayment[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.SUPPLIER_PAYMENTS, JSON.stringify(payments));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.SUPPLIER_PAYMENTS, payments);
 }
 
 export function getPurchaseReturns(): PurchaseReturn[] {
@@ -3616,10 +3576,7 @@ export function getPurchaseReturns(): PurchaseReturn[] {
 }
 
 export function savePurchaseReturns(returns: PurchaseReturn[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.PURCHASE_RETURNS, JSON.stringify(returns));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.PURCHASE_RETURNS, returns);
 }
 
 /** Reconciles all supplier balances from opening_balance + posted purchase bills - posted payments - approved purchase returns */
@@ -5138,10 +5095,7 @@ export function getEstimates(): HouseEstimate[] {
 }
 
 export function saveEstimates(estimates: HouseEstimate[]): void {
-  if (isClient()) {
-    localStorage.setItem(STORAGE_KEYS.ESTIMATES, JSON.stringify(estimates));
-    window.dispatchEvent(new Event("tpm_data_updated"));
-  }
+  persistSyncedCollection(STORAGE_KEYS.ESTIMATES, estimates);
 }
 
 export function generateEstimateNumber(): string {
@@ -5294,6 +5248,44 @@ export function updateSupplier(
 
   return { success: true, supplier: updated };
 }
+
+registerErpBootstrapCollector(() => {
+  const result: Record<string, unknown> = {
+    [STORAGE_KEYS.CUSTOMERS]: getCustomers(),
+    [STORAGE_KEYS.BILLS]: getBills(),
+    [STORAGE_KEYS.PAYMENTS]: getPayments(),
+    [STORAGE_KEYS.RETURNS]: getReturns(),
+    [STORAGE_KEYS.CASH_GIVEN]: getCashTransactions(),
+    [STORAGE_KEYS.AUDIT_LOGS]: getAuditLogs(),
+    [STORAGE_KEYS.CEMENT_BRANDS]: getCementBrands(),
+    [STORAGE_KEYS.ROD_SIZES]: getRodSizes(),
+    [STORAGE_KEYS.HARDWARE_ITEMS]: getHardwareItems(),
+    [STORAGE_KEYS.PAYMENT_MODES]: getPaymentModes(),
+    [STORAGE_KEYS.BANK_ACCOUNTS]: getBusinessBankAccounts(),
+    [STORAGE_KEYS.UPI_PROVIDERS]: getUpiProviders(),
+    [STORAGE_KEYS.EXPENSE_CATEGORIES]: getExpenseCategories(),
+    [STORAGE_KEYS.SUPPLIERS]: getSuppliers(),
+    [STORAGE_KEYS.PURCHASE_BILLS]: getPurchaseBills(),
+    [STORAGE_KEYS.SUPPLIER_PAYMENTS]: getSupplierPayments(),
+    [STORAGE_KEYS.PURCHASE_RETURNS]: getPurchaseReturns(),
+    [STORAGE_KEYS.ESTIMATES]: getEstimates(),
+  };
+
+  if (isClient()) {
+    for (const extraKey of ["tpm_reward_settings_v1", "tpm_supplier_slab_settings_v1"]) {
+      const raw = localStorage.getItem(extraKey);
+      if (raw) {
+        try {
+          result[extraKey] = JSON.parse(raw);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  return result;
+});
 
 
 

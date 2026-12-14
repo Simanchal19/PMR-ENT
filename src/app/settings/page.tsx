@@ -26,6 +26,11 @@ import {
   getBusinessProfile,
   saveAndSyncBusinessProfile,
 } from "@/lib/storage";
+import {
+  getErpSyncStatus,
+  syncAllErpDataFromServer,
+  ErpSyncStatus,
+} from "@/lib/erpSync";
 import { UserRole, AuditLog, AuthUser } from "@/lib/types";
 import { getClientSession, signOutUser } from "@/lib/auth";
 import MasterCatalogSettingsSection from "@/components/admin/MasterCatalogSettingsSection";
@@ -114,6 +119,7 @@ export default function SettingsPage() {
   const [confirmText, setConfirmText] = useState("");
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [userCount, setUserCount] = useState<number>(0);
+  const [syncStatus, setSyncStatus] = useState<ErpSyncStatus>(() => getErpSyncStatus());
 
   useEffect(() => {
     const profile = getBusinessProfile();
@@ -167,11 +173,16 @@ export default function SettingsPage() {
       setEmail(p.email);
       setAddress(p.address);
     };
+    const onSyncUpdate = () => {
+      setSyncStatus(getErpSyncStatus());
+    };
     window.addEventListener("tpm_data_updated", onDataUpdate);
     window.addEventListener("tpm_users_updated", onDataUpdate);
+    window.addEventListener("tpm_sync_status", onSyncUpdate);
     return () => {
       window.removeEventListener("tpm_data_updated", onDataUpdate);
       window.removeEventListener("tpm_users_updated", onDataUpdate);
+      window.removeEventListener("tpm_sync_status", onSyncUpdate);
     };
   }, []);
 
@@ -703,6 +714,41 @@ export default function SettingsPage() {
               </div>
 
               <div className="p-5 sm:p-6 space-y-5 text-xs">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                      <span>Supabase Multi-Device Cloud Sync</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          syncStatus.state === "synced"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : syncStatus.state === "setup_required"
+                            ? "bg-amber-100 text-amber-800"
+                            : syncStatus.state === "error"
+                            ? "bg-rose-100 text-rose-800"
+                            : "bg-blue-100 text-blue-800"
+                        }`}
+                      >
+                        {syncStatus.state === "setup_required" ? "SQL Setup Required" : syncStatus.state}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      {syncStatus.state === "setup_required"
+                        ? "Run supabase/migrations/20261214000000_erp_multi_device_sync.sql in Supabase SQL Editor to enable multi-device sync for bills, customers, purchases, payments, stock, and estimates."
+                        : syncStatus.lastSyncedAt
+                        ? `All bills, customers, payments, purchases, stock & estimates sync automatically. Last synced: ${new Date(syncStatus.lastSyncedAt).toLocaleString("en-IN")}.`
+                        : "Syncs bills, customers, payments, purchases, stock & estimates across all signed-in devices."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void syncAllErpDataFromServer(true)}
+                    className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-2xs shrink-0"
+                  >
+                    Sync Now
+                  </button>
+                </div>
+
                 <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 flex items-start gap-3 text-amber-900">
                   <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                   <div className="space-y-1">
