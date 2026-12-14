@@ -1103,6 +1103,15 @@ DROP POLICY IF EXISTS "Users can view profiles in own business" ON public.profil
 CREATE POLICY "Users can view profiles in own business" ON public.profiles
     FOR SELECT USING (id = auth.uid() OR business_id = public.current_user_business_id());
 
+DROP POLICY IF EXISTS "Users can update own last_login" ON public.profiles;
+CREATE POLICY "Users can update own last_login" ON public.profiles
+    FOR UPDATE USING (id = auth.uid())
+    WITH CHECK (
+        id = auth.uid()
+        AND business_id = public.current_user_business_id()
+        AND role = public.current_user_role()
+    );
+
 DROP POLICY IF EXISTS "Owners and Admins can manage profiles in own business" ON public.profiles;
 CREATE POLICY "Owners and Admins can manage profiles in own business" ON public.profiles
     FOR ALL USING (
@@ -1429,3 +1438,12 @@ CREATE POLICY "Owners can manage import rows" ON public.import_rows
               AND public.current_user_role() IN ('owner', 'admin')
         )
     );
+
+-- ==============================================================================
+-- 18. SCHEMA, TABLE, SEQUENCE & FUNCTION PRIVILEGES
+-- ==============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated, service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated, service_role;
