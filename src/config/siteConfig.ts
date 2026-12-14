@@ -13,6 +13,7 @@ export interface SocialLinksConfig {
 }
 
 export interface SiteContactConfig {
+  siteUrl: string;
   businessName: string;
   shortName: string;
   tagline: string;
@@ -34,9 +35,10 @@ export interface SiteContactConfig {
  * Unconfigured fields remain empty rather than inventing placeholder contact info.
  */
 export const SITE_CONFIG: SiteContactConfig = {
+  siteUrl: process.env.NEXT_PUBLIC_SITE_URL || "https://www.shrisahusons.in",
   businessName:
-    process.env.NEXT_PUBLIC_BUSINESS_NAME || "THE PRAMOD MAHARAJ ENTERPRISES",
-  shortName: process.env.NEXT_PUBLIC_BUSINESS_SHORT_NAME || "TPM",
+    process.env.NEXT_PUBLIC_BUSINESS_NAME || "SHRI SAHU SONS",
+  shortName: process.env.NEXT_PUBLIC_BUSINESS_SHORT_NAME || "SSS",
   tagline:
     process.env.NEXT_PUBLIC_BUSINESS_TAGLINE ||
     "Quality Materials. Reliable Supply. Strong Foundations.",

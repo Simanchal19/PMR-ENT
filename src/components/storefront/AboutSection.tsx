@@ -66,7 +66,7 @@ export default function AboutSection({ businessName, onContactClick }: AboutSect
             <div className="relative rounded-2xl overflow-hidden shadow-xl border border-slate-200 aspect-[16/11] bg-[#14283F]">
               <Image
                 src="/images/hero-construction.jpg"
-                alt="Building materials and construction supplies at THE PRAMOD MAHARAJ ENTERPRISES"
+                alt={`Building materials and construction supplies at ${businessName}`}
                 fill
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover object-center"
