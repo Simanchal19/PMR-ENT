@@ -147,10 +147,14 @@ export async function signInWithPortal(params: SignInParams): Promise<AuthResult
 
     if (profileError || !profile) {
       await supabase.auth.signOut();
+      const detail = profileError
+        ? `[${profileError.code || "DB_ERR"}] ${profileError.message}${
+            profileError.details ? ` — ${profileError.details}` : ""
+          } (Auth UID: ${authData.user.id})`
+        : `No matching row returned for Auth UID: ${authData.user.id}`;
       return {
         success: false,
-        error:
-          "Access Denied: No ERP profile found in public.profiles for this user. Please contact your System Administrator.",
+        error: `Access Denied: Unable to load ERP profile from public.profiles. ${detail}`,
       };
     }
 
