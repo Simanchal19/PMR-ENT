@@ -24,43 +24,6 @@ export const SYNC_SINGLETON_KEYS = [
   "tpm_supplier_slab_settings_v1",
 ] as const;
 
-const LEGACY_STORAGE_KEYS_TO_PURGE = [
-  "tpm_customers_v1",
-  "tpm_bills_v1",
-  "tpm_payments_v1",
-  "tpm_returns_v1",
-  "tpm_cash_given_v1",
-  "tpm_customers_v2",
-  "tpm_bills_v2",
-  "tpm_payments_v2",
-  "tpm_returns_v2",
-  "tpm_cash_given_v2",
-  "tpm_customers_v3",
-  "tpm_bills_v3",
-  "tpm_payments_v3",
-  "tpm_returns_v3",
-  "tpm_cash_given_v3",
-  "tpm_business_profile_v1",
-  "tpm_user_role_v1",
-  "tpm_payment_modes_4core_v1",
-  "tpm_erp_sync_hydrated_v1",
-  ...SYNC_COLLECTION_KEYS,
-  ...SYNC_SINGLETON_KEYS,
-];
-
-const MERGE_LEGACY_TRANSACTION_KEYS = new Set<string>([
-  "tpm_customers_v4",
-  "tpm_bills_v4",
-  "tpm_payments_v4",
-  "tpm_returns_v4",
-  "tpm_cash_given_v4",
-  "tpm_suppliers_v1",
-  "tpm_purchase_bills_v1",
-  "tpm_supplier_payments_v1",
-  "tpm_purchase_returns_v1",
-  "tpm_estimates_v1",
-]);
-
 export interface ErpSyncStatus {
   state: "idle" | "syncing" | "synced" | "setup_required" | "error";
   lastSyncedAt?: string;
@@ -192,28 +155,17 @@ function scheduleFlush() {
   }, 25);
 }
 
-/** One-time read of legacy localStorage entries so pre-existing data migrates to Supabase before purge. */
-function readLegacyLocalCollections(): Record<string, unknown> {
-  if (!isClient()) return {};
-  const legacy: Record<string, unknown> = {};
-  try {
-    for (const key of [...SYNC_COLLECTION_KEYS, ...SYNC_SINGLETON_KEYS]) {
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      legacy[key] = JSON.parse(raw);
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return legacy;
-}
-
 function purgeAllLegacyLocalStorage(): void {
   if (!isClient()) return;
   try {
-    for (const key of LEGACY_STORAGE_KEYS_TO_PURGE) {
-      window.localStorage.removeItem(key);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("tpm_")) {
+        keysToRemove.push(k);
+      }
     }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
   } catch {
     // Ignore storage cleanup errors
   }
@@ -467,37 +419,17 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
         return errStatus;
       }
 
-      const legacySnapshot = readLegacyLocalCollections();
-
       if (data?.setupRequired) {
-        // Hydrate RAM from any legacy localStorage without deleting until Supabase table exists
-        for (const key of SYNC_COLLECTION_KEYS) {
-          if (!memoryCollections.has(key) && Array.isArray(legacySnapshot[key])) {
-            memoryCollections.set(key, legacySnapshot[key] as unknown[]);
-          }
-        }
-        for (const key of SYNC_SINGLETON_KEYS) {
-          if (!memorySingletons.has(key) && legacySnapshot[key] && typeof legacySnapshot[key] === "object") {
-            memorySingletons.set(key, legacySnapshot[key]);
-          }
-        }
         const setupStatus: ErpSyncStatus = { state: "setup_required" };
         setStatus(setupStatus);
         return setupStatus;
       }
 
+      purgeAllLegacyLocalStorage();
+
       if (!data?.initialized) {
         const defaults = bootstrapCollector ? bootstrapCollector() : {};
         const bootstrapPayload: Record<string, unknown> = { ...defaults };
-
-        // Preserve any non-empty legacy localStorage collections on one-time cloud initialization
-        for (const [k, v] of Object.entries(legacySnapshot)) {
-          if (Array.isArray(v) && v.length > 0) {
-            bootstrapPayload[k] = v;
-          } else if (!Array.isArray(v) && v && typeof v === "object") {
-            bootstrapPayload[k] = v;
-          }
-        }
 
         const bootRes = await fetch("/api/erp-sync", {
           method: "POST",
@@ -548,34 +480,6 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
       // Server has authoritative data in Supabase
       const serverCollections = (data.collections || {}) as Record<string, unknown>;
       let didMemoryChange = false;
-
-      // One-time rescue of legacy browser localStorage transactions before purging localStorage
-      for (const key of Array.from(MERGE_LEGACY_TRANSACTION_KEYS)) {
-        const legacyVal = legacySnapshot[key];
-        if (!Array.isArray(legacyVal) || legacyVal.length === 0) continue;
-
-        const serverArr = Array.isArray(serverCollections[key])
-          ? (serverCollections[key] as unknown[])
-          : [];
-        const serverIds = new Set(serverArr.map((item, idx) => getRecordId(item, idx, key)));
-        const localOnly = legacyVal.filter(
-          (item, idx) => !serverIds.has(getRecordId(item, idx, key))
-        );
-
-        if (localOnly.length > 0) {
-          const merged = [...localOnly, ...serverArr];
-          const pending = getOrCreatePendingChange(key);
-          localOnly.forEach((item, idx) => {
-            const recId = getRecordId(item, idx, key);
-            pending.upserts.set(recId, {
-              recordId: recId,
-              payload: item,
-              sortOrder: -Date.now() - (localOnly.length - idx),
-            });
-          });
-          serverCollections[key] = merged;
-        }
-      }
 
       for (const key of SYNC_COLLECTION_KEYS) {
         const targetArr = Array.isArray(serverCollections[key])

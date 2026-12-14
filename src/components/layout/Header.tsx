@@ -12,7 +12,7 @@ import {
   ErpSyncStatus,
 } from "@/lib/erpSync";
 import { getClientSession, signOutUser } from "@/lib/auth";
-import { Menu, LogOut, RefreshCw, Cloud, AlertTriangle } from "lucide-react";
+import { Menu, LogOut, AlertTriangle } from "lucide-react";
 
 const DEFAULT_PROFILE: BusinessProfile = {
   name: "SHRI SAHU SONS",
@@ -121,9 +121,9 @@ export default function Header() {
           </div>
         </div>
 
-        {/* Right: Sync Status & Logout */}
+        {/* Right: Logout (only show sync alert if setup needed or error) */}
         <div className="flex items-center gap-2 shrink-0">
-          {syncStatus.state === "setup_required" ? (
+          {syncStatus.state === "setup_required" && (
             <Link
               href="/settings?section=data"
               title="Run the Supabase sync table migration in Settings"
@@ -132,38 +132,19 @@ export default function Header() {
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
               <span>Sync Setup Needed</span>
             </Link>
-          ) : (
+          )}
+          {syncStatus.state === "error" && (
             <button
               type="button"
               onClick={() => {
                 void fetchAndSyncBusinessProfile();
                 void syncAllErpDataFromServer(true);
               }}
-              title={
-                syncStatus.state === "error"
-                  ? syncStatus.error || "Sync error — click to retry"
-                  : syncStatus.lastSyncedAt
-                  ? `Synced with Supabase (${new Date(syncStatus.lastSyncedAt).toLocaleTimeString()}) — click to refresh`
-                  : "Sync with Supabase"
-              }
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors shadow-2xs ${
-                syncStatus.state === "error"
-                  ? "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
-                  : "bg-emerald-50/70 border-emerald-200/80 text-emerald-800 hover:bg-emerald-100/70"
-              }`}
+              title={syncStatus.error || "Sync error — click to retry"}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition-colors"
             >
-              {syncStatus.state === "syncing" ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-              ) : (
-                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-              )}
-              <span>
-                {syncStatus.state === "syncing"
-                  ? "Syncing..."
-                  : syncStatus.state === "error"
-                  ? "Retry Sync"
-                  : "Cloud Synced"}
-              </span>
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+              <span>Retry Sync</span>
             </button>
           )}
           <button
