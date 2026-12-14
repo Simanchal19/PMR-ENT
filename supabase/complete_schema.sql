@@ -120,6 +120,10 @@ CREATE TABLE IF NOT EXISTS public.businesses (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
+ALTER TABLE public.businesses
+    ADD COLUMN IF NOT EXISTS short_name VARCHAR(10) DEFAULT 'SSS',
+    ADD COLUMN IF NOT EXISTS tagline VARCHAR(255);
+
 -- ==============================================================================
 -- 2. USER PROFILES & ROLES
 -- ==============================================================================

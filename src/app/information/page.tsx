@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Building2,
   Check,
   CheckCircle2,
@@ -15,7 +16,12 @@ import {
   Sparkles,
   Tag,
 } from "lucide-react";
-import { getBusinessProfile, getStoredUserRole, saveBusinessProfile } from "@/lib/storage";
+import {
+  getBusinessProfile,
+  getStoredUserRole,
+  fetchAndSyncBusinessProfile,
+  saveAndSyncBusinessProfile,
+} from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
 import { AuthUser, UserRole } from "@/lib/types";
 
@@ -32,7 +38,9 @@ export default function CompanyInformationPage() {
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadProfile = () => {
     const profile = getBusinessProfile();
@@ -48,6 +56,7 @@ export default function CompanyInformationPage() {
 
   useEffect(() => {
     loadProfile();
+    fetchAndSyncBusinessProfile();
     setRole(getStoredUserRole());
     const session = getClientSession();
     if (session?.user) {
@@ -60,9 +69,12 @@ export default function CompanyInformationPage() {
     return () => window.removeEventListener("tpm_data_updated", handleSync);
   }, []);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || isSaving) return;
+    setIsSaving(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
 
     const actor = currentUser?.fullName
       ? `${currentUser.fullName} (${role.toUpperCase()})`
@@ -70,29 +82,38 @@ export default function CompanyInformationPage() {
       ? "Owner"
       : role.toUpperCase();
 
-    const updated = saveBusinessProfile(
-      {
-        name: name.trim(),
-        shortName: shortName.trim() || "TPM",
-        tagline: tagline.trim(),
-        gstin: gstin.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        address: address.trim(),
-      },
-      actor
-    );
+    try {
+      const result = await saveAndSyncBusinessProfile(
+        {
+          name: name.trim(),
+          shortName: shortName.trim() || "SSS",
+          tagline: tagline.trim(),
+          gstin: gstin.trim(),
+          phone: phone.trim(),
+          email: email.trim(),
+          address: address.trim(),
+        },
+        actor
+      );
 
-    setName(updated.name);
-    setShortName(updated.shortName || "TPM");
-    setTagline(updated.tagline || "");
-    setUpdatedAt(updated.updatedAt);
-    setSaved(true);
-    setStatusMessage("Company title and business information saved! Header, sidebar, and invoices are updated.");
-    setTimeout(() => {
-      setSaved(false);
-      setStatusMessage(null);
-    }, 4500);
+      if (!result.success) {
+        setErrorMessage(result.error || "Failed to save company information to Supabase.");
+        return;
+      }
+
+      setName(result.profile.name);
+      setShortName(result.profile.shortName || "SSS");
+      setTagline(result.profile.tagline || "");
+      setUpdatedAt(result.profile.updatedAt);
+      setSaved(true);
+      setStatusMessage("Company title and business information saved & synced across all devices!");
+      setTimeout(() => {
+        setSaved(false);
+        setStatusMessage(null);
+      }, 4500);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const previewTitle = name.trim() || "THE PRAMOD MAHARAJ ENTERPRISES";
@@ -147,6 +168,12 @@ export default function CompanyInformationPage() {
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="font-semibold">{statusMessage}</span>
+              </div>
+            )}
+            {errorMessage && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span className="font-semibold">{errorMessage}</span>
               </div>
             )}
 
@@ -267,9 +294,12 @@ export default function CompanyInformationPage() {
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
+                  disabled={isSaving}
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
                 >
-                  {saved ? (
+                  {isSaving ? (
+                    <span>Saving...</span>
+                  ) : saved ? (
                     <>
                       <Check className="w-4 h-4 text-emerald-300" />
                       <span>Saved Changes</span>

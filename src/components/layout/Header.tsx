@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
-import { getBusinessProfile, getStoredUserRole } from "@/lib/storage";
+import { getBusinessProfile, getStoredUserRole, fetchAndSyncBusinessProfile } from "@/lib/storage";
 import { getClientSession, signOutUser } from "@/lib/auth";
 import { Menu, LogOut } from "lucide-react";
 
@@ -39,6 +39,7 @@ export default function Header() {
       }
     };
     syncUser();
+    fetchAndSyncBusinessProfile();
     window.addEventListener("tpm_data_updated", syncUser);
     window.addEventListener("storage", syncUser);
     return () => {

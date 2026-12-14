@@ -24,7 +24,7 @@ import {
   resetAllDataToSeed,
   getAuditLogs,
   getBusinessProfile,
-  saveBusinessProfile,
+  saveAndSyncBusinessProfile,
 } from "@/lib/storage";
 import { UserRole, AuditLog, AuthUser } from "@/lib/types";
 import { getClientSession, signOutUser } from "@/lib/auth";
@@ -104,7 +104,9 @@ export default function SettingsPage() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [saved, setSaved] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
 
   const [role, setRole] = useState<UserRole>("owner");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -187,33 +189,50 @@ export default function SettingsPage() {
     window.location.href = "/dashboard";
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingProfile) return;
+    setIsSavingProfile(true);
+    setSaveErrorMsg(null);
+    setSaveSuccessMsg(null);
+
     const actor = currentUser?.fullName
       ? `${currentUser.fullName} (${role.toUpperCase()})`
       : role === "owner"
       ? "Pramod Maharaj (Owner)"
       : "System Administrator (Admin)";
 
-    saveBusinessProfile(
-      {
-        name: businessName,
-        shortName: shortName,
-        tagline: tagline,
-        gstin: gstin,
-        phone: phone,
-        email: email,
-        address: address,
-      },
-      actor
-    );
+    try {
+      const result = await saveAndSyncBusinessProfile(
+        {
+          name: businessName,
+          shortName: shortName,
+          tagline: tagline,
+          gstin: gstin,
+          phone: phone,
+          email: email,
+          address: address,
+        },
+        actor
+      );
 
-    setSaved(true);
-    setSaveSuccessMsg("Business profile updated and saved successfully!");
-    setTimeout(() => {
-      setSaved(false);
-      setSaveSuccessMsg(null);
-    }, 4000);
+      if (!result.success) {
+        setSaveErrorMsg(result.error || "Failed to save company profile to Supabase.");
+        return;
+      }
+
+      setBusinessName(result.profile.name);
+      setShortName(result.profile.shortName || "SSS");
+      setTagline(result.profile.tagline || "");
+      setSaved(true);
+      setSaveSuccessMsg("Business profile updated and synced across all devices!");
+      setTimeout(() => {
+        setSaved(false);
+        setSaveSuccessMsg(null);
+      }, 4000);
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const activeSectionMeta = SETTINGS_SECTIONS.find((s) => s.id === activeSection)!;
@@ -423,6 +442,12 @@ export default function SettingsPage() {
                     <span className="font-semibold">{saveSuccessMsg}</span>
                   </div>
                 )}
+                {saveErrorMsg && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 animate-fadeIn">
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span className="font-semibold">{saveErrorMsg}</span>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
@@ -513,9 +538,12 @@ export default function SettingsPage() {
 
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition-colors self-start sm:self-auto"
+                    disabled={isSavingProfile}
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-lg text-xs font-bold shadow-sm transition-colors self-start sm:self-auto"
                   >
-                    {saved ? (
+                    {isSavingProfile ? (
+                      <span>Saving...</span>
+                    ) : saved ? (
                       <>
                         <Check className="w-4 h-4 text-emerald-300" />
                         <span>Saved Changes</span>

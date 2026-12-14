@@ -3373,7 +3373,8 @@ export function getBusinessProfile(): BusinessProfile {
 
 export function saveBusinessProfile(
   profile: Partial<BusinessProfile>,
-  actor?: string
+  actor?: string,
+  options?: { skipAudit?: boolean }
 ): BusinessProfile {
   const current = getBusinessProfile();
   const nextName = (profile.name !== undefined ? profile.name : current.name).trim();
@@ -3395,7 +3396,7 @@ export function saveBusinessProfile(
     phone: (profile.phone !== undefined ? profile.phone : current.phone).trim(),
     email: (profile.email !== undefined ? profile.email : current.email).trim(),
     address: (profile.address !== undefined ? profile.address : current.address).trim(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: profile.updatedAt || new Date().toISOString(),
   };
 
   if (isClient()) {
@@ -3403,14 +3404,72 @@ export function saveBusinessProfile(
     window.dispatchEvent(new Event("tpm_data_updated"));
   }
 
-  addAuditLog({
-    action: "UPDATE_BUSINESS_PROFILE",
-    entity: updated.name,
-    actor: actor || "Owner / Administrator",
-    notes: `Updated business profile: Phone: ${updated.phone}, Address: ${updated.address}, GSTIN: ${updated.gstin}, Email: ${updated.email}`,
-  });
+  if (!options?.skipAudit) {
+    addAuditLog({
+      action: "UPDATE_BUSINESS_PROFILE",
+      entity: updated.name,
+      actor: actor || "Owner / Administrator",
+      notes: `Updated business profile: Phone: ${updated.phone}, Address: ${updated.address}, GSTIN: ${updated.gstin}, Email: ${updated.email}`,
+    });
+  }
 
   return updated;
+}
+
+export async function fetchAndSyncBusinessProfile(): Promise<BusinessProfile | null> {
+  if (!isClient()) return null;
+  try {
+    const res = await fetch("/api/business", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const remote = data?.profile as BusinessProfile | undefined;
+    if (!remote?.name) return null;
+
+    const current = getBusinessProfile();
+    const changed =
+      current.name !== remote.name ||
+      (current.shortName || "") !== (remote.shortName || "") ||
+      (current.tagline || "") !== (remote.tagline || "") ||
+      current.gstin !== remote.gstin ||
+      current.phone !== remote.phone ||
+      current.email !== remote.email ||
+      current.address !== remote.address;
+
+    if (!changed) return current;
+    return saveBusinessProfile(remote, undefined, { skipAudit: true });
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAndSyncBusinessProfile(
+  profile: Partial<BusinessProfile>,
+  actor?: string
+): Promise<{ success: boolean; profile: BusinessProfile; error?: string }> {
+  try {
+    const res = await fetch("/api/business", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(profile),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      return {
+        success: false,
+        profile: getBusinessProfile(),
+        error: data?.error || "Unable to save company profile to Supabase.",
+      };
+    }
+
+    const synced = saveBusinessProfile(data?.profile || profile, actor);
+    return { success: true, profile: synced };
+  } catch (err: any) {
+    return {
+      success: false,
+      profile: getBusinessProfile(),
+      error: err?.message || "Network error while saving company profile.",
+    };
+  }
 }
 
 /* ================================================================== */
