@@ -55,6 +55,15 @@ function isClient(): boolean {
   return typeof window !== "undefined";
 }
 
+function cloneValue<T>(value: T): T {
+  if (value === null || typeof value !== "object") return value;
+  try {
+    return JSON.parse(JSON.stringify(value)) as T;
+  } catch {
+    return value;
+  }
+}
+
 function setStatus(next: ErpSyncStatus) {
   currentStatus = next;
   if (isClient()) {
@@ -87,26 +96,26 @@ export function readMemoryCollection<T>(collectionKey: string, fallback: () => T
   if (!isClient()) return fallback();
   const existing = memoryCollections.get(collectionKey);
   if (Array.isArray(existing)) {
-    return existing as T[];
+    return cloneValue(existing) as T[];
   }
-  const initial = fallback();
+  const initial = cloneValue(fallback());
   memoryCollections.set(collectionKey, initial as unknown[]);
-  return initial;
+  return cloneValue(initial);
 }
 
 export function writeMemoryCollectionSilent<T>(collectionKey: string, items: T[]): void {
   if (!isClient()) return;
-  memoryCollections.set(collectionKey, items as unknown[]);
+  memoryCollections.set(collectionKey, cloneValue(items) as unknown[]);
 }
 
 export function readMemorySingleton<T>(collectionKey: string, fallback: () => T): T {
   if (!isClient()) return fallback();
   if (memorySingletons.has(collectionKey)) {
-    return memorySingletons.get(collectionKey) as T;
+    return cloneValue(memorySingletons.get(collectionKey)) as T;
   }
-  const initial = fallback();
+  const initial = cloneValue(fallback());
   memorySingletons.set(collectionKey, initial);
-  return initial;
+  return cloneValue(initial);
 }
 
 function getRecordId(item: unknown, fallbackIdx: number, collectionKey: string): string {
@@ -280,13 +289,14 @@ export function persistSyncedCollection<T>(
     lastCollectionSnapshots.set(collectionKey, prevSnap);
   }
 
-  memoryCollections.set(collectionKey, items as unknown[]);
+  const storedItems = cloneValue(items) as unknown[];
+  memoryCollections.set(collectionKey, storedItems);
   window.dispatchEvent(new Event("tpm_data_updated"));
 
   if (options?.skipRemoteSync) return;
 
   const prevSnap = lastCollectionSnapshots.get(collectionKey) || new Map<string, string>();
-  const nextMap = buildRecordMap(collectionKey, items as unknown[]);
+  const nextMap = buildRecordMap(collectionKey, storedItems);
   const nextSnap = new Map<string, string>();
   const pending = getOrCreatePendingChange(collectionKey);
 
@@ -337,19 +347,20 @@ export function persistSyncedSingleton<T>(
 ): void {
   if (!isClient()) return;
 
-  memorySingletons.set(collectionKey, value);
+  const clonedValue = cloneValue(value);
+  memorySingletons.set(collectionKey, clonedValue);
   window.dispatchEvent(new Event("tpm_data_updated"));
 
   if (options?.skipRemoteSync) return;
 
-  const serialized = JSON.stringify(value);
+  const serialized = JSON.stringify(clonedValue);
   if (lastSingletonSnapshots.get(collectionKey) !== serialized) {
     lastSingletonSnapshots.set(collectionKey, serialized);
     const pending = getOrCreatePendingChange(collectionKey);
     pending.deletes.delete("__singleton__");
     pending.upserts.set("__singleton__", {
       recordId: "__singleton__",
-      payload: value,
+      payload: clonedValue,
       sortOrder: 0,
     });
     scheduleFlush();
@@ -372,11 +383,11 @@ export function clearSyncedCollections(collectionKeys: string[]): void {
 function recordSnapshotsFromCollections(collections: Record<string, unknown>) {
   for (const key of SYNC_COLLECTION_KEYS) {
     const val = collections[key];
+    const snap = new Map<string, string>();
     if (Array.isArray(val)) {
-      const snap = new Map<string, string>();
       buildRecordMap(key, val).forEach((entry, id) => snap.set(id, entry.json));
-      lastCollectionSnapshots.set(key, snap);
     }
+    lastCollectionSnapshots.set(key, snap);
   }
   for (const key of SYNC_SINGLETON_KEYS) {
     const val = collections[key];
@@ -386,7 +397,7 @@ function recordSnapshotsFromCollections(collections: Record<string, unknown>) {
   }
 }
 
-export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncStatus> {
+export async function syncAllErpDataFromServer(_force = false): Promise<ErpSyncStatus> {
   if (!isClient()) return currentStatus;
   if (activePullPromise) return activePullPromise;
 
@@ -394,7 +405,7 @@ export async function syncAllErpDataFromServer(force = false): Promise<ErpSyncSt
     if (pendingChanges.size > 0 || activeFlushPromise) {
       await flushPendingErpSync();
     }
-    if (!force && pendingChanges.size > 0) {
+    if (pendingChanges.size > 0) {
       return currentStatus;
     }
 
