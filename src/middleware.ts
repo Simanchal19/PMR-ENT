@@ -23,6 +23,14 @@ export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
   let hasSupabaseUser = true;
+  const pendingCookies: Array<{ name: string; value: string; options: CookieOptions }> = [];
+
+  const applyPendingCookies = (targetResponse: NextResponse) => {
+    for (const c of pendingCookies) {
+      targetResponse.cookies.set({ name: c.name, value: c.value, ...c.options });
+    }
+    return targetResponse;
+  };
 
   if (supabaseUrl && supabaseAnonKey) {
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
@@ -32,17 +40,21 @@ export async function middleware(request: NextRequest) {
         },
         set(name: string, value: string, options: CookieOptions) {
           request.cookies.set({ name, value, ...options });
-          response = NextResponse.next({
-            request: { headers: request.headers },
-          });
-          response.cookies.set({ name, value, ...options });
+          pendingCookies.push({ name, value, options });
+          response = applyPendingCookies(
+            NextResponse.next({
+              request: { headers: request.headers },
+            })
+          );
         },
         remove(name: string, options: CookieOptions) {
           request.cookies.set({ name, value: "", ...options });
-          response = NextResponse.next({
-            request: { headers: request.headers },
-          });
-          response.cookies.set({ name, value: "", ...options, maxAge: 0 });
+          pendingCookies.push({ name, value: "", options: { ...options, maxAge: 0 } });
+          response = applyPendingCookies(
+            NextResponse.next({
+              request: { headers: request.headers },
+            })
+          );
         },
       },
     });
@@ -86,7 +98,7 @@ export async function middleware(request: NextRequest) {
   // Case 1: Authenticated user visiting login pages -> redirect to appropriate workspace
   if (isAuthenticated && isAuthRoute) {
     const target = userRole === "admin" ? "/settings" : "/dashboard";
-    return NextResponse.redirect(new URL(target, request.url));
+    return applyPendingCookies(NextResponse.redirect(new URL(target, request.url)));
   }
 
   // Case 2: Unauthenticated user visiting protected pages -> redirect to login
@@ -95,7 +107,7 @@ export async function middleware(request: NextRequest) {
     if (pathname !== "/dashboard") {
       loginUrl.searchParams.set("from", pathname);
     }
-    const redirectResponse = NextResponse.redirect(loginUrl);
+    const redirectResponse = applyPendingCookies(NextResponse.redirect(loginUrl));
     if (sessionCookie && !hasSupabaseUser) {
       redirectResponse.cookies.set({ name: AUTH_COOKIE, value: "", path: "/", maxAge: 0 });
     }

@@ -67,7 +67,8 @@ function parseCookie(name: string): string | null {
 function setCookie(name: string, value: string, days: number) {
   if (typeof document === "undefined") return;
   const expires = new Date(Date.now() + days * 864e5).toUTCString();
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax`;
+  const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/; SameSite=Lax${secureAttr}`;
 }
 
 function removeCookie(name: string) {
@@ -202,7 +203,7 @@ export async function signInWithPortal(params: SignInParams): Promise<AuthResult
     const days = params.rememberMe ? 30 : 1;
     const session: AuthSession = {
       user: authUser,
-      token: authData.session?.access_token || `sb-session-${Date.now()}`,
+      token: "supabase-ssr",
       expiresAt: Date.now() + days * 864e5,
     };
 
