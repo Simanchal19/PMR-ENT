@@ -347,19 +347,23 @@ export default function DashboardPage() {
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Top Banner & Date Filter */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 pb-2 sm:pb-3 border-b border-slate-200">
+      <div
+        className={`flex flex-col ${
+          preset === "custom" ? "2xl:flex-row 2xl:items-center" : "lg:flex-row lg:items-center"
+        } justify-between gap-3 sm:gap-4 pb-3 border-b border-slate-200`}
+      >
         {/* Desktop & Tablet Heading (Mobile displays title in the 2-row Mobile Header) */}
-        <div className="hidden md:block">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Financial & Operations Dashboard
+        <div className="hidden md:block min-w-0">
+          <h1 className="text-xl xl:text-2xl font-bold text-slate-900 tracking-tight leading-tight">
+            Financial &amp; Operations Dashboard
           </h1>
-          <p className="text-sm text-slate-500">
-            Real-time accounting status, sales categories, collections & customer balances
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Real-time accounting status, sales categories, collections &amp; customer balances
           </p>
         </div>
 
-        {/* Reporting Period Controls & Create Bill CTA */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
+        {/* Period Controls & Create Bill CTA */}
+        <div className="flex flex-wrap sm:flex-nowrap items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
           <PeriodSelector
             preset={preset}
             customStart={customStart}
@@ -371,7 +375,7 @@ export default function DashboardPage() {
 
           <Link
             href="/sales/new"
-            className="flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold shadow-2xs transition-colors shrink-0"
+            className="flex items-center justify-center gap-1.5 h-10 bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-lg text-xs sm:text-sm font-semibold shadow-2xs transition-colors shrink-0 whitespace-nowrap"
           >
             <PlusCircle className="w-4 h-4 shrink-0" />
             <span>Create Bill</span>
@@ -379,12 +383,9 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Active reporting period + outstanding as-of date + Quick Search Bar */}
+      {/* Outstanding as-of date + Quick Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 -mt-1 sm:-mt-2">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-500">
-          <span>
-            Reporting period: <strong className="text-slate-800">{period.label}</strong>
-          </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
           <span>
             Outstanding: <strong className="text-slate-800">{period.asOfLabel}</strong>
           </span>
@@ -427,7 +428,7 @@ export default function DashboardPage() {
             return (
               <div
                 key={c.id}
-                className="group relative bg-white rounded-xl px-3.5 py-3 border border-slate-200 shadow-2xs hover:shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between h-full text-left"
+                className="group relative bg-white rounded-xl px-4 py-3.5 border border-slate-200 shadow-2xs hover:shadow-sm hover:border-slate-300 transition-all flex flex-col justify-between h-full text-left"
                 style={{ borderTop: `3px solid ${c.colorHex}` }}
               >
                 <Link
@@ -456,18 +457,18 @@ export default function DashboardPage() {
                   </div>
                 </Link>
 
-                {/* Bottom Row: Purchases (left) & Sales (right) snug inline metrics */}
-                <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                {/* Bottom Row: Purchases (left) & Sales (right) clear metrics */}
+                <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-3">
                   <Link
                     href={`/purchases?category=${c.id}`}
                     title={`View ${c.name} Purchases Ledger`}
-                    className="group/p rounded-md px-1 py-0.5 -ml-1 hover:bg-blue-50/80 transition-colors min-w-0"
+                    className="group/p rounded-md px-1.5 py-1 -ml-1.5 hover:bg-blue-50/80 transition-colors min-w-0"
                   >
-                    <div className="flex items-center gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-700 group-hover/p:underline leading-none">
+                    <div className="flex items-center gap-1 text-xs font-extrabold uppercase tracking-wider text-blue-700 group-hover/p:underline leading-none">
                       <span className="truncate">Purchases</span>
-                      <ArrowUp className="w-2.5 h-2.5 shrink-0" />
+                      <ArrowUp className="w-3.5 h-3.5 shrink-0" />
                     </div>
-                    <div className="text-xs sm:text-[13px] font-black text-slate-900 font-mono tabular-nums truncate mt-1 leading-none">
+                    <div className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums truncate mt-1.5 leading-tight">
                       {formatCurrency(purchaseAmount)}
                     </div>
                   </Link>
@@ -475,13 +476,13 @@ export default function DashboardPage() {
                   <Link
                     href={`/sales?category=${c.id}`}
                     title={`View ${c.name} Sales Register`}
-                    className="group/s rounded-md px-1 py-0.5 -mr-1 hover:bg-emerald-50/80 transition-colors min-w-0 text-right"
+                    className="group/s rounded-md px-1.5 py-1 -mr-1.5 hover:bg-emerald-50/80 transition-colors min-w-0 text-right"
                   >
-                    <div className="flex items-center justify-end gap-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 group-hover/s:underline leading-none">
+                    <div className="flex items-center justify-end gap-1 text-xs font-extrabold uppercase tracking-wider text-emerald-700 group-hover/s:underline leading-none">
                       <span className="truncate">Sales</span>
-                      <ArrowDown className="w-2.5 h-2.5 shrink-0" />
+                      <ArrowDown className="w-3.5 h-3.5 shrink-0" />
                     </div>
-                    <div className="text-xs sm:text-[13px] font-black text-slate-900 font-mono tabular-nums truncate mt-1 leading-none">
+                    <div className="text-base sm:text-lg font-black text-slate-900 font-mono tabular-nums truncate mt-1.5 leading-tight">
                       {formatCurrency(salesAmount)}
                     </div>
                   </Link>
