@@ -290,7 +290,7 @@ export default function RegisterNewCustomerPage() {
               )}
             </div>
 
-            {/* Phone & Opening Balance */}
+            {/* Phone & Address (Evenly Aligned 2-Col Grid) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div>
                 <label
@@ -319,38 +319,32 @@ export default function RegisterNewCustomerPage() {
                   </p>
                 ) : (
                   <span className="text-[11px] text-slate-400 mt-1 block">
-                    Used for WhatsApp bills &amp; payment reminders
+                    For WhatsApp bills &amp; reminders
                   </span>
                 )}
               </div>
 
-              <OpeningBalanceField
-                inputId="register-customer-opening"
-                balanceType={openingBalanceType}
-                onBalanceTypeChange={setOpeningBalanceType}
-                amount={openingBalance}
-                onAmountChange={setOpeningBalance}
-              />
-            </div>
-
-            {/* Site / Delivery Address */}
-            <div>
-              <label
-                htmlFor="register-customer-address"
-                className="block text-xs font-bold text-slate-700 mb-1.5"
-              >
-                Address / Site Location
-              </label>
-              <div className="relative">
-                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="register-customer-address"
-                  type="text"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="e.g. Chikiti Pentho / Bhubaneswar (default: Bhubaneswar / Khordha)"
-                  className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
+              <div>
+                <label
+                  htmlFor="register-customer-address"
+                  className="block text-xs font-bold text-slate-700 mb-1.5"
+                >
+                  Address / Site Location
+                </label>
+                <div className="relative">
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="register-customer-address"
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="e.g. Chikiti Pentho / Bhubaneswar"
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
+                </div>
+                <span className="text-[11px] text-slate-400 mt-1 block">
+                  Defaults to Bhubaneswar / Khordha if blank
+                </span>
               </div>
             </div>
 
@@ -396,6 +390,15 @@ export default function RegisterNewCustomerPage() {
                 </div>
               </div>
             </div>
+
+            {/* Full-Width Opening Balance Section (Remaining Balance vs Advance Paid) */}
+            <OpeningBalanceField
+              inputId="register-customer-opening"
+              balanceType={openingBalanceType}
+              onBalanceTypeChange={setOpeningBalanceType}
+              amount={openingBalance}
+              onAmountChange={setOpeningBalance}
+            />
 
             {/* Form Actions */}
             <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3">
