@@ -116,6 +116,20 @@ export interface DailyRecordsSummary {
   totalTransactions: number;
 }
 
+export interface DailyDateCount {
+  date: string;
+  count: number;
+}
+
+export interface DailyRecordDateHints {
+  allDates: DailyDateCount[];
+  salesDates: DailyDateCount[];
+  purchaseDates: DailyDateCount[];
+  paymentDates: DailyDateCount[];
+  salesReturnDates: DailyDateCount[];
+  purchaseReturnDates: DailyDateCount[];
+}
+
 export interface DailyRecordsSnapshot {
   date: string;
   sales: DailySaleRow[];
@@ -438,7 +452,7 @@ export function getDailyRecordsSnapshot(
   for (const pay of allPayments) {
     const key = `cust-${pay.id}`;
     if (seenPaymentKeys.has(key)) continue;
-    const pYMD = normalizeToYMD(pay.payment_date);
+    const pYMD = normalizeToYMD(pay.payment_date || pay.entries?.[0]?.payment_date);
     if (pYMD !== targetYMD) continue;
     seenPaymentKeys.add(key);
 
@@ -478,7 +492,7 @@ export function getDailyRecordsSnapshot(
   for (const spay of allSupplierPayments) {
     const key = `sup-${spay.id}`;
     if (seenPaymentKeys.has(key)) continue;
-    const spYMD = normalizeToYMD(spay.payment_date);
+    const spYMD = normalizeToYMD(spay.payment_date || spay.entries?.[0]?.payment_date);
     if (spYMD !== targetYMD) continue;
     seenPaymentKeys.add(key);
 
@@ -631,5 +645,55 @@ export function getDailyRecordsSnapshot(
         salesReturns.length +
         purchaseReturns.length,
     },
+  };
+}
+
+function summarizeDateCounts(rawDates: Array<string | null | undefined>, limit = 6): DailyDateCount[] {
+  const counts = new Map<string, number>();
+  for (const raw of rawDates) {
+    const ymd = normalizeToYMD(raw);
+    if (!ymd) continue;
+    counts.set(ymd, (counts.get(ymd) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, limit)
+    .map(([date, count]) => ({ date, count }));
+}
+
+export function getDailyRecordDateHints(): DailyRecordDateHints {
+  const salesRaw = getBills()
+    .filter((b) => b.status === "posted")
+    .map((b) => b.bill_date);
+  const purchaseRaw = getPurchaseBills()
+    .filter((b) => b.status === "posted")
+    .map((b) => b.purchase_date);
+  const custPayRaw = getPayments()
+    .filter((p) => p.status === "posted")
+    .map((p) => p.payment_date || p.entries?.[0]?.payment_date);
+  const supPayRaw = getSupplierPayments()
+    .filter((p) => p.status === "posted")
+    .map((p) => p.payment_date || p.entries?.[0]?.payment_date);
+  const salesRetRaw = getReturns()
+    .filter((r) => r.status !== "voided" && r.status !== "rejected")
+    .map((r) => r.return_date);
+  const purchaseRetRaw = getPurchaseReturns()
+    .filter((r) => r.status !== "voided")
+    .map((r) => r.return_date);
+
+  return {
+    allDates: summarizeDateCounts([
+      ...salesRaw,
+      ...purchaseRaw,
+      ...custPayRaw,
+      ...supPayRaw,
+      ...salesRetRaw,
+      ...purchaseRetRaw,
+    ]),
+    salesDates: summarizeDateCounts(salesRaw),
+    purchaseDates: summarizeDateCounts(purchaseRaw),
+    paymentDates: summarizeDateCounts([...custPayRaw, ...supPayRaw]),
+    salesReturnDates: summarizeDateCounts(salesRetRaw),
+    purchaseReturnDates: summarizeDateCounts(purchaseRetRaw),
   };
 }

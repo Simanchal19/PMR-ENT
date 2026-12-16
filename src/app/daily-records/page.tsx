@@ -27,8 +27,11 @@ import {
   validateTransactionDate,
 } from "@/lib/dateUtils";
 import {
+  DailyDateCount,
+  DailyRecordDateHints,
   DailyRecordsSnapshot,
   DailyTransactionCategory,
+  getDailyRecordDateHints,
   getDailyRecordsSnapshot,
 } from "@/lib/dailyRecords";
 import { formatCurrency } from "@/lib/utils";
@@ -102,6 +105,7 @@ export default function DailyRecordsPage() {
 
   // Fetch + validate date against backend API and load snapshot from live storage
   const [snapshot, setSnapshot] = useState<DailyRecordsSnapshot | null>(null);
+  const [dateHints, setDateHints] = useState<DailyRecordDateHints | null>(null);
 
   const loadForDate = useCallback(
     async (dateYMD: string, search: string) => {
@@ -125,6 +129,7 @@ export default function DailyRecordsPage() {
 
         const data = getDailyRecordsSnapshot(dateYMD, search);
         setSnapshot(data);
+        setDateHints(getDailyRecordDateHints());
       } finally {
         setIsLoading(false);
       }
@@ -229,6 +234,27 @@ export default function DailyRecordsPage() {
   const showSalesReturn = activeCategory === "all" || activeCategory === "sales_return";
   const showPurchaseReturn = activeCategory === "all" || activeCategory === "purchase_return";
 
+  const renderOtherDateHints = (dates: DailyDateCount[] | undefined, label: string) => {
+    const others = (dates || []).filter((d) => d.date !== selectedDate && d.date <= todayYMD);
+    if (others.length === 0) return null;
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-slate-500">
+        <span>{label} found on:</span>
+        {others.map((d) => (
+          <button
+            key={d.date}
+            type="button"
+            onClick={() => applyDateSelection(d.date)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-mono font-semibold transition-colors"
+          >
+            <span>{formatDisplayDate(d.date)}</span>
+            <span className="text-[10px] text-blue-600">({d.count})</span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
   return (
     <div className="w-full mx-auto space-y-5">
       {/* 1. Page Header & Date Selector Bar */}
@@ -331,6 +357,35 @@ export default function DailyRecordsPage() {
             </button>
           </div>
         </div>
+
+        {/* Quick-jump pills for recent active transaction dates */}
+        {dateHints && dateHints.allDates.some((d) => d.date <= todayYMD) && (
+          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-slate-500 font-semibold mr-1">Active Dates:</span>
+            {dateHints.allDates
+              .filter((d) => d.date <= todayYMD)
+              .map((d) => {
+                const isSelected = d.date === selectedDate;
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => applyDateSelection(d.date)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border font-mono font-semibold transition-colors ${
+                      isSelected
+                        ? "bg-blue-600 text-white border-blue-600"
+                        : "bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border-slate-200 hover:border-blue-200"
+                    }`}
+                  >
+                    <span>{formatDisplayDate(d.date)}</span>
+                    <span className={isSelected ? "text-blue-100" : "text-slate-400"}>
+                      ({d.count})
+                    </span>
+                  </button>
+                );
+              })}
+          </div>
+        )}
 
         {/* Date Validation Alert */}
         {dateError && (
@@ -576,6 +631,7 @@ export default function DailyRecordsPage() {
               for <strong>{formatDisplayDate(selectedDate)}</strong>
               {searchQuery.trim() ? ` matching "${searchQuery.trim()}"` : ""}.
             </p>
+            {renderOtherDateHints(dateHints?.allDates, "Transactions")}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
             {searchQuery.trim() && (
@@ -613,6 +669,7 @@ export default function DailyRecordsPage() {
             <DailySectionShell
               title="Sales Transactions"
               subtitle={`Customer sales invoices issued on ${formatDisplayDate(selectedDate)}`}
+              emptyHint={renderOtherDateHints(dateHints?.salesDates, "Sales invoices")}
               count={snapshot.sales.length}
               totalAmount={snapshot.summary.totalSales}
               totalLabel="Sales Total"
@@ -698,6 +755,7 @@ export default function DailyRecordsPage() {
             <DailySectionShell
               title="Purchase Transactions"
               subtitle={`Supplier inward bills recorded on ${formatDisplayDate(selectedDate)}`}
+              emptyHint={renderOtherDateHints(dateHints?.purchaseDates, "Purchase bills")}
               count={snapshot.purchases.length}
               totalAmount={snapshot.summary.totalPurchase}
               totalLabel="Purchase Total"
@@ -804,6 +862,7 @@ export default function DailyRecordsPage() {
             <DailySectionShell
               title="Payment Transactions"
               subtitle={`Customer receipts & supplier payments on ${formatDisplayDate(selectedDate)}`}
+              emptyHint={renderOtherDateHints(dateHints?.paymentDates, "Payment receipts")}
               count={snapshot.payments.length}
               totalAmount={snapshot.summary.totalPayment}
               totalLabel="Payment Total"
@@ -922,6 +981,7 @@ export default function DailyRecordsPage() {
             <DailySectionShell
               title="Sales Return Transactions"
               subtitle={`Customer goods returns recorded on ${formatDisplayDate(selectedDate)}`}
+              emptyHint={renderOtherDateHints(dateHints?.salesReturnDates, "Sales returns")}
               count={snapshot.salesReturns.length}
               totalAmount={snapshot.summary.totalSalesReturn}
               totalLabel="Sales Return Total"
@@ -1005,6 +1065,7 @@ export default function DailyRecordsPage() {
             <DailySectionShell
               title="Purchase Return Transactions"
               subtitle={`Supplier debit notes issued on ${formatDisplayDate(selectedDate)}`}
+              emptyHint={renderOtherDateHints(dateHints?.purchaseReturnDates, "Purchase returns")}
               count={snapshot.purchaseReturns.length}
               totalAmount={snapshot.summary.totalPurchaseReturn}
               totalLabel="Purchase Return Total"

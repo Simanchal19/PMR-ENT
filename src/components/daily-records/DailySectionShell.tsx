@@ -15,6 +15,7 @@ interface DailySectionShellProps {
   icon: React.ReactNode;
   testId: string;
   pageSize?: number;
+  emptyHint?: React.ReactNode;
   children: (pageSlice: { start: number; end: number }) => React.ReactNode;
   mobileCards?: (pageSlice: { start: number; end: number }) => React.ReactNode;
 }
@@ -34,6 +35,7 @@ export default function DailySectionShell({
   icon,
   testId,
   pageSize = 10,
+  emptyHint,
   children,
   mobileCards,
 }: DailySectionShellProps) {
@@ -81,8 +83,11 @@ export default function DailySectionShell({
       </div>
 
       {count === 0 ? (
-        <div className="py-8 px-4 text-center text-xs text-slate-400 font-medium">
-          No records found for this date.
+        <div className="py-8 px-4 text-center space-y-2.5">
+          <div className="text-xs text-slate-400 font-medium">
+            No records found for this date.
+          </div>
+          {emptyHint}
         </div>
       ) : (
         <>
