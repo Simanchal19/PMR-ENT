@@ -965,10 +965,10 @@ export default function CustomersPage() {
                           <table className="w-full table-fixed text-left text-[11px] border-collapse">
                             <colgroup>
                               <col style={{ width: "11%" }} />
-                              <col style={{ width: "12%" }} />
-                              <col style={{ width: "30%" }} />
+                              <col style={{ width: "16%" }} />
+                              <col style={{ width: "27%" }} />
                               <col style={{ width: "10%" }} />
-                              <col style={{ width: "12%" }} />
+                              <col style={{ width: "11%" }} />
                               <col style={{ width: "11%" }} />
                               <col style={{ width: "14%" }} />
                             </colgroup>
@@ -1021,10 +1021,10 @@ export default function CustomersPage() {
                               ) : (
                                 ledgerEntries.map((e) => (
                                   <tr key={e.id} className="hover:bg-slate-50/80 transition-colors">
-                                    <td className="py-2 px-2 font-mono text-slate-600 whitespace-nowrap text-[10px] truncate">
+                                    <td className="py-2 px-2 font-mono text-slate-600 whitespace-nowrap text-[10px]">
                                       {e.date}
                                     </td>
-                                    <td className="py-2 px-2 font-mono font-bold text-slate-900 whitespace-nowrap text-[10px] truncate" title={e.docNumber}>
+                                    <td className="py-2 px-2 font-mono font-bold text-slate-900 text-[10px] break-words leading-tight" title={e.docNumber}>
                                       {e.docNumber}
                                     </td>
                                     <td className="py-2.5 px-2 text-[10px] leading-snug">
