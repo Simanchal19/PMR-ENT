@@ -80,6 +80,7 @@ const CATEGORY_ICONS: Record<BillCategory, any> = {
 export default function CreateBillPage() {
   const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [allBills, setAllBills] = useState<Bill[]>([]);
   const [customerSearch, setCustomerSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -94,6 +95,16 @@ export default function CreateBillPage() {
   const [successBill, setSuccessBill] = useState<Bill | null>(null);
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [isUpdateSuccess, setIsUpdateSuccess] = useState(false);
+
+  const previewBillNumber = useMemo(() => {
+    if (editingBill) return editingBill.bill_number;
+    const categoryBills = allBills.filter((b) => b.bill_category === category);
+    return generateBillNumber(
+      category,
+      categoryBills.length,
+      categoryBills.map((b) => b.bill_number)
+    );
+  }, [editingBill, allBills, category]);
 
   // Cement Line Item Interface
   interface CementItemInput {
@@ -319,6 +330,7 @@ export default function CreateBillPage() {
     }
 
     const loadCatalogs = () => {
+      setAllBills(getBills());
       const latestB = getCementBrands();
       const latestS = getRodSizes();
       const latestH = getHardwareItems();
@@ -1506,9 +1518,13 @@ export default function CreateBillPage() {
                       {getCategoryConfig("cement").desc} · Press Enter on Rate to add next row
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-emerald-700 font-medium hidden sm:inline">
-                      Bags × Rate = Line Total
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-testid="create-bill-number-badge"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900 bg-white border border-emerald-200 px-2.5 py-1 rounded-lg shadow-2xs"
+                    >
+                      <span className="text-[10px] uppercase tracking-wider text-emerald-600 font-semibold">Bill No:</span>
+                      <span className="font-mono">{previewBillNumber}</span>
                     </span>
                     {isAdmin && (
                       <button
@@ -1811,9 +1827,13 @@ export default function CreateBillPage() {
                       {getCategoryConfig("rod").desc} · Press Enter on Rate to add next row
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-amber-700 font-medium hidden sm:inline">
-                      Qty × Rate = Line Total
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-testid="create-bill-number-badge"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-950 bg-white border border-amber-200 px-2.5 py-1 rounded-lg shadow-2xs"
+                    >
+                      <span className="text-[10px] uppercase tracking-wider text-amber-700 font-semibold">Bill No:</span>
+                      <span className="font-mono">{previewBillNumber}</span>
                     </span>
                     {isAdmin && (
                       <button
@@ -2111,8 +2131,12 @@ export default function CreateBillPage() {
                       {getCategoryConfig(category).desc} · Press Enter on Unit Rate to add next row
                     </p>
                   </div>
-                  <span className="text-[11px] text-blue-700 font-medium hidden sm:inline">
-                    Qty × Rate = Line Total
+                  <span
+                    data-testid="create-bill-number-badge"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-950 bg-white border border-blue-200 px-2.5 py-1 rounded-lg shadow-2xs self-start sm:self-auto"
+                  >
+                    <span className="text-[10px] uppercase tracking-wider text-blue-600 font-semibold">Bill No:</span>
+                    <span className="font-mono">{previewBillNumber}</span>
                   </span>
                 </div>
 
