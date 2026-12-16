@@ -76,7 +76,7 @@ export const BILL_CATEGORIES: CategoryConfig[] = [
     label: "Cement Sales",
     shortLabel: "Cement",
     desc: "Bags & Brand rates",
-    prefix: "CE",
+    prefix: "CM",
     purchasePrefix: "PCEM",
     color: "#16A34A",
     badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-200",
@@ -126,7 +126,7 @@ export const BILL_CATEGORIES: CategoryConfig[] = [
     label: "Putty & Paints",
     shortLabel: "Putty & Paints",
     desc: "Wall putty, primers & colors",
-    prefix: "PT",
+    prefix: "PP",
     purchasePrefix: "PPNT",
     color: "#C026D3",
     badgeClass: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200",
@@ -170,7 +170,7 @@ export function getCategoryConfig(id: string): CategoryConfig {
 
 /**
  * Generate collision-safe category-specific invoice numbers
- * e.g., MIX: MX001, CEMENT: CE001, ROD: RD001, ELECTRICAL: EL001, PLUMBING: PL001, etc.
+ * e.g., MIX: MX001, CEMENT: CM001, ROD: RD001, ELECTRICAL: EL001, PLUMBING: PL001, etc.
  */
 export function generateBillNumber(
   category: BillCategory,
@@ -179,9 +179,14 @@ export function generateBillNumber(
 ): string {
   const conf = getCategoryConfig(category);
   const prefix = conf.prefix;
+  const legacyPrefixes =
+    category === "cement" ? ["CE"] : category === "paints" ? ["PT"] : [];
+  const allPrefixes = [prefix, ...legacyPrefixes];
   const numbers = existingBillNumbers || [];
-  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`^${escaped}(\\d+)$`, "i");
+  const escapedGroup = allPrefixes
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const pattern = new RegExp(`^(?:${escapedGroup})(\\d+)$`, "i");
   const existingSet = new Set(numbers.map((n) => n.toUpperCase()));
 
   let maxSeq = 0;

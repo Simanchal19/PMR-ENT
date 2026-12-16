@@ -253,7 +253,7 @@ export default function DashboardQuickSearch({
                   No matching bills or customers found
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Try searching by customer name, phone number, or bill number (e.g. CE001, PUR-001)
+                  Try searching by customer name, phone number, or bill number (e.g. CM001, PUR-001)
                 </div>
               </div>
             ) : (
