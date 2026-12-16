@@ -244,10 +244,88 @@ export function saveBills(bills: Bill[]) {
   persistSyncedCollection(STORAGE_KEYS.BILLS, bills);
 }
 
+export function formatPaymentReceiptNumber(seq: number, year: number): string {
+  return `PR-${seq.toString().padStart(3, "0")}-${year}`;
+}
+
+export function normalizePaymentReceiptNumber(receiptNumber?: string): string {
+  const raw = (receiptNumber || "").trim();
+  if (!raw) return raw;
+  const legacyMatch = raw.match(/^RCP-(\d{4})-(\d+)$/i);
+  if (legacyMatch) {
+    const year = parseInt(legacyMatch[1], 10);
+    const seq = parseInt(legacyMatch[2], 10);
+    if (Number.isFinite(year) && Number.isFinite(seq) && seq > 0) {
+      return formatPaymentReceiptNumber(seq, year);
+    }
+  }
+  return raw;
+}
+
+export function generateNextPaymentReceiptNumber(
+  existingPayments: Payment[],
+  paymentDate?: string
+): string {
+  const yearMatch = (paymentDate || "").match(/^(\d{4})/);
+  const year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
+
+  const used = new Set<string>();
+  let maxSeq = 0;
+
+  for (const p of existingPayments) {
+    const norm = normalizePaymentReceiptNumber(p.receipt_number);
+    if (norm) used.add(norm.toUpperCase());
+
+    const prMatch = norm.match(/^PR-(\d+)-(\d{4})$/i);
+    if (prMatch && parseInt(prMatch[2], 10) === year) {
+      const seq = parseInt(prMatch[1], 10);
+      if (Number.isFinite(seq) && seq > maxSeq) maxSeq = seq;
+    }
+  }
+
+  let nextSeq = maxSeq + 1;
+  let candidate = formatPaymentReceiptNumber(nextSeq, year);
+  while (used.has(candidate.toUpperCase())) {
+    nextSeq += 1;
+    candidate = formatPaymentReceiptNumber(nextSeq, year);
+  }
+  return candidate;
+}
+
+function normalizePaymentList(list: Payment[]): { normalized: Payment[]; changed: boolean } {
+  let changed = false;
+  const normalized = list.map((p) => {
+    const nextReceiptNo = normalizePaymentReceiptNumber(p.receipt_number);
+    if (nextReceiptNo && nextReceiptNo !== p.receipt_number) {
+      changed = true;
+      return { ...p, receipt_number: nextReceiptNo };
+    }
+    return p;
+  });
+  return { normalized, changed };
+}
+
+let scheduledPaymentNormalization = false;
+
 export function getPayments(): Payment[] {
-  return readMemoryCollection<Payment>(STORAGE_KEYS.PAYMENTS, () => [
-    ...(seedData.payments as unknown as Payment[]),
-  ]);
+  const list = readMemoryCollection<Payment>(STORAGE_KEYS.PAYMENTS, () =>
+    normalizePaymentList((seedData.payments as unknown as Payment[]) || []).normalized
+  );
+  const { normalized, changed } = normalizePaymentList(list);
+  if (changed) {
+    writeMemoryCollectionSilent(STORAGE_KEYS.PAYMENTS, normalized);
+    if (isClient() && !scheduledPaymentNormalization) {
+      scheduledPaymentNormalization = true;
+      setTimeout(() => {
+        scheduledPaymentNormalization = false;
+        const latest = readMemoryCollection<Payment>(STORAGE_KEYS.PAYMENTS, () => []);
+        if (latest.length > 0) {
+          savePayments(normalizePaymentList(latest).normalized);
+        }
+      }, 0);
+    }
+  }
+  return normalized;
 }
 
 export function savePayments(payments: Payment[]) {
@@ -1481,7 +1559,7 @@ export function recordPayment(paymentData: {
   const customers = getCustomers();
 
   const paymentId = `pay-${Date.now()}`;
-  const receiptNo = `RCP-${new Date().getFullYear()}-${(payments.length + 1).toString().padStart(4, "0")}`;
+  const receiptNo = generateNextPaymentReceiptNumber(payments, validPayDate);
 
   let normalizedEntries: PaymentEntry[] | undefined;
   if (Array.isArray(paymentData.entries) && paymentData.entries.length > 0) {

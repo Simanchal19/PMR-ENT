@@ -290,7 +290,7 @@ export default function CustomersPage() {
 
     // 2. Payments (Credits)
     for (const p of customerPayments) {
-      const receiptShort = p.receipt_number ? p.receipt_number.replace(/^RCP-2026-|^RCP-/, "") : "";
+      const receiptShort = p.receipt_number || "";
       const confirmedCredit = getPaymentConfirmedAmount(p);
       const pendingCredit = getPaymentPendingAmount(p);
       const entries = getNormalizedPaymentEntries(p);
