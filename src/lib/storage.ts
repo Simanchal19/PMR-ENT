@@ -206,6 +206,8 @@ export function createCustomer(data: {
   name: string;
   phone?: string;
   address?: string;
+  email?: string;
+  gstin?: string;
   opening_balance?: number;
   is_unidentified?: boolean;
 }): Customer {
@@ -217,6 +219,8 @@ export function createCustomer(data: {
     code: generateNextCustomerCode(customers),
     phone: data.phone?.trim() || "",
     address: data.address?.trim() || "Bhubaneswar / Khordha",
+    email: data.email?.trim() || undefined,
+    gstin: data.gstin?.trim().toUpperCase() || undefined,
     is_unidentified: data.is_unidentified || false,
     is_active: true,
     opening_balance: opBal,
