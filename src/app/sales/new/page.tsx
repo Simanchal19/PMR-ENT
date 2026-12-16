@@ -16,7 +16,7 @@ import {
   getStoredUserRole
 } from "@/lib/storage";
 import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary } from "@/lib/types";
-import { formatCurrency, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { validateTransactionDate } from "@/lib/dateUtils";
 import { getClientSession } from "@/lib/auth";
 import { 
@@ -37,6 +37,7 @@ import {
   Phone,
   MapPin,
   Edit2,
+  Calendar,
   Layers,
   Package,
   Hammer,
@@ -1098,16 +1099,20 @@ export default function CreateBillPage() {
       </div>
 
       {successBill ? (
-        <div className="bg-white rounded-2xl p-8 border border-emerald-200 shadow-sm text-center space-y-4">
+        <div className="bg-white rounded-2xl p-5 sm:p-8 border border-emerald-200 shadow-sm text-center space-y-5">
           <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Bill #{successBill.bill_number} {isUpdateSuccess ? "Updated" : "Created"} Successfully!
-          </h2>
-          <p className="text-xs text-slate-600 max-w-md mx-auto">
-            Total amount of {formatCurrency(successBill.total_amount)} has been {isUpdateSuccess ? "reconciled for" : "billed to"} {successBill.customer_name} and updated in their customer ledger.
-          </p>
+          <div className="space-y-1.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
+              Bill #{successBill.bill_number} {isUpdateSuccess ? "Updated" : "Created"} Successfully!
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto">
+              Total amount of <strong className="text-slate-900">{formatCurrency(successBill.total_amount)}</strong> has been {isUpdateSuccess ? "reconciled for" : "billed to"}{" "}
+              <strong className="text-slate-900">{successBill.customer_name}</strong> and updated in their customer ledger.
+            </p>
+          </div>
+
           {(() => {
             const goodsList = successBill.items.filter(
               (it) =>
@@ -1117,49 +1122,129 @@ export default function CreateBillPage() {
             );
             const shownItems = goodsList.length > 0 ? goodsList : successBill.items;
             return (
-              <div className="max-w-md mx-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-left space-y-2">
-                <div className="font-bold text-slate-700 text-[11px] uppercase tracking-wider flex items-center justify-between border-b border-slate-200 pb-1.5">
+              <div className="max-w-xl mx-auto rounded-xl bg-slate-50 border border-slate-200 text-xs text-left overflow-hidden">
+                {/* Bill Metadata Header: Customer, Bill No & Bill Date */}
+                <div className="px-4 py-3 bg-white border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="min-w-0 sm:col-span-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Customer / Party
+                    </div>
+                    <div className="font-bold text-slate-900 truncate mt-0.5">
+                      {successBill.customer_name}
+                    </div>
+                  </div>
+                  <div className="sm:text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Bill Date
+                    </div>
+                    <div className="font-bold text-slate-900 inline-flex items-center gap-1 mt-0.5">
+                      <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>{formatDate(successBill.bill_date)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items Header */}
+                <div className="px-4 py-2 font-bold text-slate-600 text-[11px] uppercase tracking-wider flex items-center justify-between border-b border-slate-200 bg-slate-100/70">
                   <span>Billed Items ({shownItems.length})</span>
                   <span>Amount</span>
                 </div>
-                {shownItems.map((it, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-slate-700">
-                    <span className="font-medium">
-                      {it.item_name}
-                      {it.brand ? <span className="text-blue-700 font-semibold"> ({it.brand})</span> : null}{" "}
-                      <span className="text-slate-400 font-normal">({it.quantity} {it.unit} @ {formatCurrency(it.unit_price)})</span>
+
+                {/* Aligned Item Rows */}
+                <div className="divide-y divide-slate-200/80 px-4">
+                  {shownItems.map((it, idx) => {
+                    const showBrand =
+                      Boolean(it.brand) &&
+                      !it.item_name.toLowerCase().startsWith((it.brand || "").toLowerCase());
+                    return (
+                      <div key={idx} className="py-2.5 flex items-start justify-between gap-4">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="font-semibold text-slate-900 leading-snug break-words">
+                            {it.item_name}
+                            {showBrand ? (
+                              <span className="text-blue-700 font-semibold"> ({it.brand})</span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium">
+                            {it.quantity} {it.unit} &times; {formatCurrency(it.unit_price)}
+                          </div>
+                        </div>
+                        <div className="font-bold text-slate-900 font-mono tabular-nums text-right shrink-0 pt-0.5">
+                          {formatCurrency(it.total_amount)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Aligned Subtotal, Charges & Grand Total Footer */}
+                <div className="px-4 py-3 bg-white border-t border-slate-200 space-y-1.5">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span>Goods Subtotal</span>
+                    <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                      {formatCurrency(successBill.subtotal)}
                     </span>
-                    <span className="font-bold text-slate-900">{formatCurrency(it.total_amount)}</span>
                   </div>
-                ))}
+                  {successBill.labour_details ? (
+                    <>
+                      {successBill.labour_details.loading?.total ? (
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>
+                            Loading ({successBill.labour_details.loading.qty} &times; ₹{successBill.labour_details.loading.rate})
+                          </span>
+                          <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                            +{formatCurrency(successBill.labour_details.loading.total)}
+                          </span>
+                        </div>
+                      ) : null}
+                      {successBill.labour_details.unloading?.total ? (
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>
+                            Unloading ({successBill.labour_details.unloading.qty} &times; ₹{successBill.labour_details.unloading.rate})
+                          </span>
+                          <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                            +{formatCurrency(successBill.labour_details.unloading.total)}
+                          </span>
+                        </div>
+                      ) : null}
+                      {successBill.labour_details.extra_load?.total ? (
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>
+                            Extra Load ({successBill.labour_details.extra_load.qty} &times; ₹{successBill.labour_details.extra_load.rate})
+                          </span>
+                          <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                            +{formatCurrency(successBill.labour_details.extra_load.total)}
+                          </span>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : successBill.labour_amount ? (
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>Labour Charge</span>
+                      <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                        +{formatCurrency(successBill.labour_amount)}
+                      </span>
+                    </div>
+                  ) : null}
+                  {successBill.transport_amount ? (
+                    <div className="flex items-center justify-between text-slate-600">
+                      <span>Transport Charge</span>
+                      <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                        +{formatCurrency(successBill.transport_amount)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="pt-2 border-t border-dashed border-slate-200 flex items-center justify-between text-sm font-black text-slate-900">
+                    <span>Grand Total</span>
+                    <span className="font-mono tabular-nums text-emerald-700">
+                      {formatCurrency(successBill.total_amount)}
+                    </span>
+                  </div>
+                </div>
               </div>
             );
           })()}
-
-          {(successBill.labour_amount || successBill.transport_amount) ? (
-            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-500 font-medium pt-1">
-              <span>Goods: <strong className="text-slate-800">{formatCurrency(successBill.subtotal)}</strong></span>
-              {successBill.labour_details ? (
-                <>
-                  {successBill.labour_details.loading?.total ? (
-                    <span>• Loading ({successBill.labour_details.loading.qty}×₹{successBill.labour_details.loading.rate}): <strong className="text-slate-800">+{formatCurrency(successBill.labour_details.loading.total)}</strong></span>
-                  ) : null}
-                  {successBill.labour_details.unloading?.total ? (
-                    <span>• Unloading ({successBill.labour_details.unloading.qty}×₹{successBill.labour_details.unloading.rate}): <strong className="text-slate-800">+{formatCurrency(successBill.labour_details.unloading.total)}</strong></span>
-                  ) : null}
-                  {successBill.labour_details.extra_load?.total ? (
-                    <span>• Extra Load ({successBill.labour_details.extra_load.qty}×₹{successBill.labour_details.extra_load.rate}): <strong className="text-slate-800">+{formatCurrency(successBill.labour_details.extra_load.total)}</strong></span>
-                  ) : null}
-                </>
-              ) : successBill.labour_amount ? (
-                <span>• Labour Charge: <strong className="text-slate-800">+{formatCurrency(successBill.labour_amount)}</strong></span>
-              ) : null}
-              {successBill.transport_amount ? (
-                <span>• Transport Charge: <strong className="text-slate-800">+{formatCurrency(successBill.transport_amount)}</strong></span>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="pt-4 flex flex-wrap justify-center gap-2.5 sm:gap-3">
+          <div className="pt-2 flex flex-wrap justify-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => populateFormForEdit(successBill, getCustomers(), cementBrands, rodSizes)}
