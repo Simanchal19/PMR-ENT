@@ -20,6 +20,10 @@ import {
 import { createCustomer, generateNextCustomerCode, getCustomers } from "@/lib/storage";
 import { Customer } from "@/lib/types";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import OpeningBalanceField, {
+  OpeningBalanceType,
+  toSignedOpeningBalance,
+} from "@/components/customers/OpeningBalanceField";
 
 function normalizeDigits(phone?: string): string {
   return (phone || "").replace(/\D/g, "").slice(-10);
@@ -32,6 +36,7 @@ export default function RegisterNewCustomerPage() {
   const [address, setAddress] = useState("");
   const [email, setEmail] = useState("");
   const [gstin, setGstin] = useState("");
+  const [openingBalanceType, setOpeningBalanceType] = useState<OpeningBalanceType>("remaining");
   const [openingBalance, setOpeningBalance] = useState("0");
   const [directorySearch, setDirectorySearch] = useState("");
 
@@ -100,6 +105,7 @@ export default function RegisterNewCustomerPage() {
     setAddress("");
     setEmail("");
     setGstin("");
+    setOpeningBalanceType("remaining");
     setOpeningBalance("0");
     setErrorMessage(null);
   };
@@ -127,13 +133,15 @@ export default function RegisterNewCustomerPage() {
       return;
     }
 
+    const signedOpeningBalance = toSignedOpeningBalance(openingBalance, openingBalanceType);
+
     const newCustomer = createCustomer({
       name: trimmedName,
       phone: phone.trim(),
       address: address.trim(),
       email: email.trim(),
       gstin: gstin.trim(),
-      opening_balance: Number.isFinite(parsedOpeningBalance) ? parsedOpeningBalance : 0,
+      opening_balance: signedOpeningBalance,
     });
 
     setCreatedCustomer(newCustomer);
@@ -199,8 +207,10 @@ export default function RegisterNewCustomerPage() {
                 <strong>{createdCustomer.name}</strong>
                 {createdCustomer.phone ? ` · ${createdCustomer.phone}` : ""}
                 {createdCustomer.address ? ` · ${createdCustomer.address}` : ""}
-                {createdCustomer.opening_balance
-                  ? ` · Opening Balance: ${formatCurrency(createdCustomer.opening_balance)}`
+                {createdCustomer.opening_balance > 0
+                  ? ` · Remaining Balance (Due): ${formatCurrency(createdCustomer.opening_balance)}`
+                  : createdCustomer.opening_balance < 0
+                  ? ` · Advance Paid (Credit): ${formatCurrency(Math.abs(createdCustomer.opening_balance))}`
                   : ""}
               </p>
             </div>
@@ -281,7 +291,7 @@ export default function RegisterNewCustomerPage() {
             </div>
 
             {/* Phone & Opening Balance */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
               <div>
                 <label
                   htmlFor="register-customer-phone"
@@ -314,31 +324,13 @@ export default function RegisterNewCustomerPage() {
                 )}
               </div>
 
-              <div>
-                <label
-                  htmlFor="register-customer-opening"
-                  className="block text-xs font-bold text-slate-700 mb-1.5"
-                >
-                  Opening Balance (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm pointer-events-none">
-                    ₹
-                  </span>
-                  <input
-                    id="register-customer-opening"
-                    type="number"
-                    step="0.01"
-                    value={openingBalance}
-                    onChange={(e) => setOpeningBalance(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full pl-8 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                </div>
-                <span className="text-[11px] text-slate-400 mt-1 block">
-                  Previous due before first bill (keep 0 for fresh account)
-                </span>
-              </div>
+              <OpeningBalanceField
+                inputId="register-customer-opening"
+                balanceType={openingBalanceType}
+                onBalanceTypeChange={setOpeningBalanceType}
+                amount={openingBalance}
+                onAmountChange={setOpeningBalance}
+              />
             </div>
 
             {/* Site / Delivery Address */}
@@ -491,11 +483,33 @@ export default function RegisterNewCustomerPage() {
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-[11px] font-bold text-slate-700">
-                      {formatCurrency(c.opening_balance || 0)}
+                    <div
+                      className={`text-[11px] font-bold ${
+                        (c.opening_balance || 0) < 0
+                          ? "text-emerald-700"
+                          : (c.opening_balance || 0) > 0
+                          ? "text-rose-700"
+                          : "text-slate-700"
+                      }`}
+                    >
+                      {formatCurrency(Math.abs(c.opening_balance || 0))}
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      {c.created_at ? formatDate(c.created_at) : "Registered"}
+                    <div
+                      className={`text-[10px] font-semibold ${
+                        (c.opening_balance || 0) < 0
+                          ? "text-emerald-600"
+                          : (c.opening_balance || 0) > 0
+                          ? "text-rose-600"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {(c.opening_balance || 0) < 0
+                        ? "Advance Paid"
+                        : (c.opening_balance || 0) > 0
+                        ? "Remaining Due"
+                        : c.created_at
+                        ? formatDate(c.created_at)
+                        : "Registered"}
                     </div>
                   </div>
                 </div>

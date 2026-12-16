@@ -19,6 +19,10 @@ import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareI
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { validateTransactionDate } from "@/lib/dateUtils";
 import { getClientSession } from "@/lib/auth";
+import OpeningBalanceField, {
+  OpeningBalanceType,
+  toSignedOpeningBalance,
+} from "@/components/customers/OpeningBalanceField";
 import { 
   ArrowLeft, 
   Save, 
@@ -160,6 +164,7 @@ export default function CreateBillPage() {
   const [newCustomerName, setNewCustomerName] = useState("");
   const [newCustomerPhone, setNewCustomerPhone] = useState("");
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
+  const [newCustomerOpeningType, setNewCustomerOpeningType] = useState<OpeningBalanceType>("remaining");
   const [newCustomerOpeningBalance, setNewCustomerOpeningBalance] = useState("");
 
   const populateFormForEdit = (
@@ -718,6 +723,7 @@ export default function CreateBillPage() {
     setNewCustomerName(raw.trim().toUpperCase());
     setNewCustomerPhone("");
     setNewCustomerAddress("");
+    setNewCustomerOpeningType("remaining");
     setNewCustomerOpeningBalance("");
     setIsDropdownOpen(false);
     setShowAddCustomerModal(true);
@@ -730,7 +736,7 @@ export default function CreateBillPage() {
       return;
     }
 
-    const opBal = parseFloat(newCustomerOpeningBalance) || 0;
+    const opBal = toSignedOpeningBalance(newCustomerOpeningBalance, newCustomerOpeningType);
     const newCust = createCustomer({
       name: newCustomerName.trim().toUpperCase(),
       phone: newCustomerPhone.trim(),
@@ -2854,27 +2860,14 @@ export default function CreateBillPage() {
               </div>
 
               {/* Opening Balance */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Opening Balance (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={newCustomerOpeningBalance}
-                    onChange={(e) => setNewCustomerOpeningBalance(e.target.value)}
-                    placeholder="0.00"
-                    className="w-full pl-7 pr-3 py-2 rounded-lg border border-slate-200 text-slate-900 font-bold bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                </div>
-                <span className="text-[10px] text-slate-400 mt-0.5 block">
-                  Existing outstanding due before this bill (leave 0 if fresh account)
-                </span>
-              </div>
+              <OpeningBalanceField
+                inputId="quick-add-customer-opening"
+                compact
+                balanceType={newCustomerOpeningType}
+                onBalanceTypeChange={setNewCustomerOpeningType}
+                amount={newCustomerOpeningBalance}
+                onAmountChange={setNewCustomerOpeningBalance}
+              />
 
               {/* Modal Buttons */}
               <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">

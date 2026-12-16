@@ -20,6 +20,11 @@ import {
   generateNextCustomerCode
 } from "@/lib/storage";
 import PaymentAllocationModal from "@/components/payments/PaymentAllocationModal";
+import OpeningBalanceField, {
+  OpeningBalanceType,
+  splitSignedOpeningBalance,
+  toSignedOpeningBalance,
+} from "@/components/customers/OpeningBalanceField";
 import { Customer, Bill, Payment, SalesReturn, UserRole, BusinessProfile } from "@/lib/types";
 import { formatCurrency, formatDate, getCategoryConfig } from "@/lib/utils";
 import { exportElementToPdf } from "@/lib/pdfExport";
@@ -54,10 +59,12 @@ export default function CustomersPage() {
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("");
   const [newAddress, setNewAddress] = useState("");
+  const [newOpeningType, setNewOpeningType] = useState<OpeningBalanceType>("remaining");
   const [newOpeningBalance, setNewOpeningBalance] = useState("0");
 
   // Edit Customer Modal State (Admin / Owner)
   const [showEditCustModal, setShowEditCustModal] = useState(false);
+  const [editOpeningType, setEditOpeningType] = useState<OpeningBalanceType>("remaining");
   const [editCustData, setEditCustData] = useState({
     name: "",
     phone: "",
@@ -78,7 +85,7 @@ export default function CustomersPage() {
         phone: editCustData.phone,
         address: editCustData.address,
         gstin: editCustData.gstin,
-        opening_balance: parseFloat(editCustData.opening_balance) || 0,
+        opening_balance: toSignedOpeningBalance(editCustData.opening_balance, editOpeningType),
       },
       userRole === "admin" ? "System Administrator (Admin)" : "Pramod Maharaj (Owner)"
     );
@@ -484,7 +491,7 @@ export default function CustomersPage() {
     e.preventDefault();
     if (!newName.trim()) return;
 
-    const opBal = parseFloat(newOpeningBalance) || 0;
+    const opBal = toSignedOpeningBalance(newOpeningBalance, newOpeningType);
     const newCust: Customer = {
       id: `cust-${Date.now()}`,
       name: newName.trim().toUpperCase(),
@@ -506,6 +513,7 @@ export default function CustomersPage() {
     setNewName("");
     setNewPhone("");
     setNewAddress("");
+    setNewOpeningType("remaining");
     setNewOpeningBalance("0");
   };
 
@@ -612,9 +620,13 @@ export default function CustomersPage() {
                         {formatCurrency(cust.total_paid_amount)}
                       </td>
                       <td className={`py-3 px-4 text-right font-bold ${isReceivable ? "text-rose-600" : "text-emerald-600"}`}>
-                        {formatCurrency(cust.current_balance)}
+                        {formatCurrency(Math.abs(cust.current_balance || 0))}
                         <div className="text-[10px] font-normal text-slate-400">
-                          {isReceivable ? "Due / Receivable" : "Cleared / Credit"}
+                          {cust.current_balance > 0.01
+                            ? "Remaining Due"
+                            : cust.current_balance < -0.01
+                            ? "Advance Paid"
+                            : "Cleared"}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -630,12 +642,14 @@ export default function CustomersPage() {
                             <button
                               onClick={() => {
                                 setSelectedCustomer(cust);
+                                const split = splitSignedOpeningBalance(cust.opening_balance);
+                                setEditOpeningType(split.balanceType);
                                 setEditCustData({
                                   name: cust.name,
                                   phone: cust.phone || "",
                                   address: cust.address || "",
                                   gstin: cust.gstin || "",
-                                  opening_balance: String(cust.opening_balance || 0),
+                                  opening_balance: split.amount,
                                 });
                                 setEditCustError(null);
                                 setEditCustSuccess(null);
@@ -697,12 +711,14 @@ export default function CustomersPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          const split = splitSignedOpeningBalance(selectedCustomer.opening_balance);
+                          setEditOpeningType(split.balanceType);
                           setEditCustData({
                             name: selectedCustomer.name,
                             phone: selectedCustomer.phone || "",
                             address: selectedCustomer.address || "",
                             gstin: selectedCustomer.gstin || "",
-                            opening_balance: String(selectedCustomer.opening_balance || 0),
+                            opening_balance: split.amount,
                           });
                           setEditCustError(null);
                           setEditCustSuccess(null);
@@ -1489,16 +1505,14 @@ export default function CustomersPage() {
                 />
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Opening Balance (₹)</label>
-                <input
-                  type="number"
-                  value={newOpeningBalance}
-                  onChange={(e) => setNewOpeningBalance(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-              </div>
+              <OpeningBalanceField
+                inputId="add-customer-opening"
+                compact
+                balanceType={newOpeningType}
+                onBalanceTypeChange={setNewOpeningType}
+                amount={newOpeningBalance}
+                onAmountChange={setNewOpeningBalance}
+              />
 
               <div className="pt-3 flex justify-end gap-2">
                 <button
@@ -1612,22 +1626,15 @@ export default function CustomersPage() {
                 />
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Opening Balance Baseline (₹)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  placeholder="0.00"
-                  value={editCustData.opening_balance}
-                  onChange={(e) => setEditCustData({ ...editCustData, opening_balance: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white font-mono font-bold focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
-                />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Positive for outstanding debt (Dr), negative for opening advance credit (Cr).
-                </p>
-              </div>
+              <OpeningBalanceField
+                inputId="edit-customer-opening"
+                compact
+                label="Opening Balance Baseline (₹)"
+                balanceType={editOpeningType}
+                onBalanceTypeChange={setEditOpeningType}
+                amount={editCustData.opening_balance}
+                onAmountChange={(val) => setEditCustData({ ...editCustData, opening_balance: val })}
+              />
 
               <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
                 <button
