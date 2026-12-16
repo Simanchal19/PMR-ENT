@@ -28,6 +28,7 @@ import {
   Sparkles
 } from "lucide-react";
 import { formatCurrency, formatDate, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { getTodayYMD, normalizeToYMD, formatDisplayDate } from "@/lib/dateUtils";
 import {
   calculateDashboardMetrics,
   calculateSalesBreakdown,
@@ -242,13 +243,12 @@ export default function DashboardPage() {
 
       const filteredBills = s.bills;
 
-      // Sort filtered bills newest first so Recent Invoices strictly reflects the selected period
-      const sortedFilteredBills = [...filteredBills].sort((a, b) => {
-        const dateCmp = (b.bill_date || "").localeCompare(a.bill_date || "");
-        if (dateCmp !== 0) return dateCmp;
-        return (b.created_at || "").localeCompare(a.created_at || "");
-      });
-      setRecentBills(sortedFilteredBills.slice(0, 8));
+      // Recent Invoices & Transactions strictly shows today's posted bills
+      const todayYMD = getTodayYMD();
+      const todaysPostedBills = getBills()
+        .filter((b) => b.status === "posted" && normalizeToYMD(b.bill_date) === todayYMD)
+        .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+      setRecentBills(todaysPostedBills);
 
       // Category Breakdown (same figures as the Total Sales card)
       setCategoryData(
@@ -1037,7 +1037,10 @@ export default function DashboardPage() {
               Recent Invoices & Transactions
             </h3>
             <p className="text-xs text-slate-500">
-              Showing latest bills for <span className="font-semibold text-slate-700">{periodLabel}</span>
+              Showing bills for{" "}
+              <span className="font-semibold text-slate-700">
+                Today ({formatDisplayDate(getTodayYMD())})
+              </span>
             </p>
           </div>
           <Link
@@ -1055,7 +1058,7 @@ export default function DashboardPage() {
             <div className="py-6 px-4 text-center space-y-2.5">
               <Receipt className="w-6 h-6 text-slate-300 mx-auto" />
               <p className="text-xs font-medium text-slate-500">
-                No sales invoices recorded for this period.
+                No sales invoices recorded for today ({formatDisplayDate(getTodayYMD())}).
               </p>
               <Link
                 href="/sales/new"
@@ -1156,7 +1159,7 @@ export default function DashboardPage() {
               {recentBills.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400 text-xs font-medium">
-                    No sales invoices recorded for this period. Click &quot;Create Bill&quot; to post your first invoice.
+                    No sales invoices recorded for today ({formatDisplayDate(getTodayYMD())}). Click &quot;Create Bill&quot; to post an invoice.
                   </td>
                 </tr>
               ) : (
