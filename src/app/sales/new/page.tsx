@@ -17,7 +17,8 @@ import {
 } from "@/lib/storage";
 import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
-import { validateTransactionDate } from "@/lib/dateUtils";
+import { validateTransactionDate, formatDisplayDate } from "@/lib/dateUtils";
+import { flushPendingErpSync, getErpSyncStatus, ErpSyncStatus } from "@/lib/erpSync";
 import { getClientSession } from "@/lib/auth";
 import OpeningBalanceField, {
   OpeningBalanceType,
@@ -50,7 +51,11 @@ import {
   Paintbrush,
   Cog,
   Sparkles,
-  BarChart3
+  BarChart3,
+  Loader2,
+  Printer,
+  RefreshCw,
+  Clock
 } from "lucide-react";
 import Link from "next/link";
 import {
@@ -77,6 +82,44 @@ const CATEGORY_ICONS: Record<BillCategory, any> = {
   ceramic: Sparkles,
 };
 
+const COMMON_ITEM_UNITS = [
+  "Pcs",
+  "Unit",
+  "Box",
+  "Kg",
+  "Mtr",
+  "Ft",
+  "Set",
+  "Coil",
+  "Length",
+  "Roll",
+  "Ltr",
+  "Pair",
+];
+
+const QUICK_SIZE_CHIPS = ['¼"', '½"', '¾"', '1"', '1¼"', '1½"', '2"', '×', '*'];
+
+function formatGeneratedTimestamp(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    })
+      .format(d)
+      .replace(/\//g, "-");
+  } catch {
+    return formatDisplayDate(iso);
+  }
+}
+
 export default function CreateBillPage() {
   const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -95,6 +138,9 @@ export default function CreateBillPage() {
   const [successBill, setSuccessBill] = useState<Bill | null>(null);
   const [editingBill, setEditingBill] = useState<Bill | null>(null);
   const [isUpdateSuccess, setIsUpdateSuccess] = useState(false);
+  const [isSavingBill, setIsSavingBill] = useState(false);
+  const [saveSyncStatus, setSaveSyncStatus] = useState<ErpSyncStatus | null>(null);
+  const [isRetryingSave, setIsRetryingSave] = useState(false);
 
   const previewBillNumber = useMemo(() => {
     if (editingBill) return editingBill.bill_number;
@@ -147,9 +193,11 @@ export default function CreateBillPage() {
   const [showRodModal, setShowRodModal] = useState(false);
 
   // Line Items (Mix, Electrical, Plumbing, Hardware, Paints, Machinery, Ceramic)
-  const [dailyItems, setDailyItems] = useState([
-    { name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }
-  ]);
+  const [dailyItems, setDailyItems] = useState<
+    Array<{ name: string; brand: string; unit: string; qty: any; rate: any; amount: number }>
+  >([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
+  const [activeDailyRowIdx, setActiveDailyRowIdx] = useState<number>(0);
+  const [focusedDailyRowIdx, setFocusedDailyRowIdx] = useState<number | null>(null);
 
   // Additional Charges: Structured Labour (Loading, Unloading, Extra Load) & Transport Cost (Optional)
   const [labourLoadingQty, setLabourLoadingQty] = useState("");
@@ -290,13 +338,14 @@ export default function CreateBillPage() {
           goodsItems.map((it) => ({
             name: it.item_name || "",
             brand: it.brand || "",
+            unit: it.unit || "Pcs",
             qty: it.quantity ?? "",
             rate: it.unit_price ?? "",
             amount: it.total_amount || 0,
           }))
         );
       } else {
-        setDailyItems([{ name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }]);
+        setDailyItems([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
       }
     }
   };
@@ -766,7 +815,101 @@ export default function CreateBillPage() {
   };
 
   const handleAddDailyItem = () => {
-    setDailyItems([...dailyItems, { name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }]);
+    setDailyItems((prev) => {
+      const next = [...prev, { name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }];
+      setActiveDailyRowIdx(next.length - 1);
+      return next;
+    });
+  };
+
+  // Combine Master Hardware Items + previously billed items in active category for smart non-blocking suggestions
+  const smartItemSuggestions = useMemo(() => {
+    const map = new Map<string, { name: string; brand: string; unit: string; rate: number }>();
+    for (const h of hardwareItems) {
+      if (!h.isActive) continue;
+      map.set(h.name.trim().toLowerCase(), {
+        name: h.name.trim(),
+        brand: "",
+        unit: h.unit || "Pcs",
+        rate: Number(h.defaultRate) || 0,
+      });
+    }
+    for (const b of allBills) {
+      if (b.status === "voided" || b.bill_category === "cement" || b.bill_category === "rod") continue;
+      for (const it of b.items || []) {
+        if (
+          it.unit === "SERVICE" ||
+          (it.item_name || "").toLowerCase().includes("labour") ||
+          (it.item_name || "").toLowerCase().includes("transport")
+        ) {
+          continue;
+        }
+        const key = (it.item_name || "").trim().toLowerCase();
+        if (!key || map.has(key)) continue;
+        map.set(key, {
+          name: it.item_name.trim(),
+          brand: (it.brand || "").trim(),
+          unit: it.unit && it.unit !== "UNIT" ? it.unit : "Pcs",
+          rate: Number(it.unit_price) || 0,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [hardwareItems, allBills]);
+
+  const handleInsertQuickToken = (token: string) => {
+    const targetIdx =
+      activeDailyRowIdx >= 0 && activeDailyRowIdx < dailyItems.length
+        ? activeDailyRowIdx
+        : dailyItems.length - 1;
+    const inputEl = dailyFirstRefs.current[targetIdx];
+    const currentText = String(dailyItems[targetIdx]?.name || "");
+    const start = inputEl?.selectionStart ?? currentText.length;
+    const end = inputEl?.selectionEnd ?? currentText.length;
+    const prefix = currentText.slice(0, start);
+    const suffix = currentText.slice(end);
+    const needsLeadingSpace =
+      token === "×" || token === "*"
+        ? prefix.length > 0 && !prefix.endsWith(" ")
+        : false;
+    const needsTrailingSpace = token === "×" || token === "*" ? !suffix.startsWith(" ") : false;
+    const inserted = `${needsLeadingSpace ? " " : ""}${token}${needsTrailingSpace ? " " : ""}`;
+    const nextVal = `${prefix}${inserted}${suffix}`;
+    handleDailyItemChange(targetIdx, "name", nextVal);
+    setTimeout(() => {
+      if (inputEl) {
+        inputEl.focus();
+        const caret = prefix.length + inserted.length;
+        try {
+          inputEl.setSelectionRange(caret, caret);
+        } catch {
+          // Ignore selection errors
+        }
+      }
+    }, 10);
+  };
+
+  const handleSelectSuggestion = (
+    idx: number,
+    suggestion: { name: string; brand: string; unit: string; rate: number }
+  ) => {
+    setDailyItems((prev) => {
+      const updated = [...prev];
+      const row = { ...updated[idx] };
+      row.name = suggestion.name;
+      if (!row.brand && suggestion.brand) row.brand = suggestion.brand;
+      if (suggestion.unit) row.unit = suggestion.unit;
+      if ((!row.rate || Number(row.rate) === 0) && suggestion.rate > 0) {
+        row.rate = suggestion.rate;
+      }
+      if (!row.qty) row.qty = 1;
+      const q = parseFloat(row.qty as any) || 0;
+      const r = parseFloat(row.rate as any) || 0;
+      row.amount = q * r;
+      updated[idx] = row;
+      return updated;
+    });
+    setFocusedDailyRowIdx(null);
   };
 
   const handleDailyItemChange = (index: number, field: string, value: any) => {
@@ -780,6 +923,7 @@ export default function CreateBillPage() {
         const defaultRate = match.defaultRate || 0;
         if (defaultRate > 0) {
           updated[index].rate = defaultRate as any;
+          if (match.unit) updated[index].unit = match.unit;
           if (!updated[index].qty) updated[index].qty = "1" as any;
           const q = parseFloat(updated[index].qty as any) || 1;
           updated[index].amount = q * defaultRate;
@@ -824,7 +968,10 @@ export default function CreateBillPage() {
       rate: activeS[0]?.defaultRate ? String(activeS[0].defaultRate) : "",
       amount: 0
     }]);
-    setDailyItems([{ name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }]);
+    setDailyItems([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
+    setActiveDailyRowIdx(0);
+    setFocusedDailyRowIdx(null);
+    setSaveSyncStatus(null);
     setLabourLoadingQty("");
     setLabourLoadingRate("");
     setLabourUnloadingQty("");
@@ -837,8 +984,9 @@ export default function CreateBillPage() {
     router.replace("/sales/new");
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingBill) return;
     if (!selectedCustomerId) {
       alert("Please select a customer / party name from the dropdown list.");
       return;
@@ -947,7 +1095,7 @@ export default function CreateBillPage() {
         brand: (it.brand || "").trim() || undefined,
         item_category: category,
         quantity: parseFloat(it.qty as any) || 1,
-        unit: "UNIT",
+        unit: it.unit || "Pcs",
         unit_price: parseFloat(it.rate as any) || 0,
         total_amount: it.amount
       }));
@@ -1022,35 +1170,42 @@ export default function CreateBillPage() {
     if (editingBill) {
       const session = getClientSession();
       const actor = session?.user?.fullName || session?.user?.username || "System User";
-      const res = updateBill(
-        editingBill.id,
-        {
-          bill_category: category,
-          bill_date: billDate,
-          customer_id: cust.id,
-          customer_name: cust.name,
-          subtotal: goodsSubtotal,
-          labour_amount: labourVal,
-          labour_details,
-          transport_amount: transportVal,
-          discount_amount: editingBill.discount_amount || 0,
-          tax_amount: editingBill.tax_amount || 0,
-          total_amount: currentTotal,
-          notes: notes.trim(),
-          is_imported: editingBill.is_imported ?? false,
-          items,
-          cement_details,
-          rod_details,
-          daily_details
-        },
-        actor
-      );
-      if (!res.success || !res.bill) {
-        alert(res.error || "Failed to update invoice.");
-        return;
+      setIsSavingBill(true);
+      try {
+        const res = updateBill(
+          editingBill.id,
+          {
+            bill_category: category,
+            bill_date: billDate,
+            customer_id: cust.id,
+            customer_name: cust.name,
+            subtotal: goodsSubtotal,
+            labour_amount: labourVal,
+            labour_details,
+            transport_amount: transportVal,
+            discount_amount: editingBill.discount_amount || 0,
+            tax_amount: editingBill.tax_amount || 0,
+            total_amount: currentTotal,
+            notes: notes.trim(),
+            is_imported: editingBill.is_imported ?? false,
+            items,
+            cement_details,
+            rod_details,
+            daily_details
+          },
+          actor
+        );
+        if (!res.success || !res.bill) {
+          alert(res.error || "Failed to update invoice.");
+          return;
+        }
+        await flushPendingErpSync();
+        setSaveSyncStatus(getErpSyncStatus());
+        setIsUpdateSuccess(true);
+        setSuccessBill(res.bill);
+      } finally {
+        setIsSavingBill(false);
       }
-      setIsUpdateSuccess(true);
-      setSuccessBill(res.bill);
       return;
     }
 
@@ -1060,31 +1215,48 @@ export default function CreateBillPage() {
       return;
     }
 
-    const created = createBill({
-      bill_number: billNumber,
-      bill_category: category,
-      bill_date: billDateCheck.ymd,
-      customer_id: cust.id,
-      customer_name: cust.name,
-      subtotal: goodsSubtotal,
-      labour_amount: labourVal,
-      labour_details,
-      transport_amount: transportVal,
-      discount_amount: 0,
-      tax_amount: 0,
-      total_amount: currentTotal,
-      payment_status: "unpaid",
-      status: "posted",
-      notes: notes.trim(),
-      is_imported: false,
-      items,
-      cement_details,
-      rod_details,
-      daily_details
-    });
+    setIsSavingBill(true);
+    try {
+      const created = createBill({
+        bill_number: billNumber,
+        bill_category: category,
+        bill_date: billDateCheck.ymd,
+        customer_id: cust.id,
+        customer_name: cust.name,
+        subtotal: goodsSubtotal,
+        labour_amount: labourVal,
+        labour_details,
+        transport_amount: transportVal,
+        discount_amount: 0,
+        tax_amount: 0,
+        total_amount: currentTotal,
+        payment_status: "unpaid",
+        status: "posted",
+        notes: notes.trim(),
+        is_imported: false,
+        items,
+        cement_details,
+        rod_details,
+        daily_details
+      });
 
-    setIsUpdateSuccess(false);
-    setSuccessBill(created);
+      await flushPendingErpSync();
+      setSaveSyncStatus(getErpSyncStatus());
+      setIsUpdateSuccess(false);
+      setSuccessBill(created);
+    } finally {
+      setIsSavingBill(false);
+    }
+  };
+
+  const handleRetrySaveSync = async () => {
+    setIsRetryingSave(true);
+    try {
+      await flushPendingErpSync();
+      setSaveSyncStatus(getErpSyncStatus());
+    } finally {
+      setIsRetryingSave(false);
+    }
   };
 
   return (
@@ -1121,7 +1293,24 @@ export default function CreateBillPage() {
           <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8" />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {saveSyncStatus?.state === "error" || saveSyncStatus?.state === "setup_required" ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold">
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <span>Not Confirmed in Supabase — Retry Save Below</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Saved to Supabase Database</span>
+                </span>
+              )}
+              <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${getCategoryConfig(successBill.bill_category).badgeClass}`}>
+                {getCategoryConfig(successBill.bill_category).shortLabel}
+              </span>
+            </div>
+
             <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
               Bill #{successBill.bill_number} {isUpdateSuccess ? "Updated" : "Created"} Successfully!
             </h2>
@@ -1131,6 +1320,26 @@ export default function CreateBillPage() {
             </p>
           </div>
 
+          {(saveSyncStatus?.state === "error" || saveSyncStatus?.state === "setup_required") && (
+            <div className="max-w-xl mx-auto p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs flex flex-col sm:flex-row items-center justify-between gap-3 text-left">
+              <div>
+                <div className="font-bold">Database Save Needs Attention</div>
+                <div className="text-[11px] text-rose-700 mt-0.5">
+                  {saveSyncStatus.error || "Could not confirm write to Supabase erp_sync_records table."}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRetrySaveSync}
+                disabled={isRetryingSave}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRetryingSave ? "animate-spin" : ""}`} />
+                <span>{isRetryingSave ? "Retrying..." : "Retry Save to Supabase"}</span>
+              </button>
+            </div>
+          )}
+
           {(() => {
             const goodsList = successBill.items.filter(
               (it) =>
@@ -1139,25 +1348,38 @@ export default function CreateBillPage() {
                 !(it.item_name || "").toLowerCase().includes("transport")
             );
             const shownItems = goodsList.length > 0 ? goodsList : successBill.items;
+            const generatedAtDisplay = formatGeneratedTimestamp(successBill.created_at);
             return (
               <div className="max-w-xl mx-auto rounded-xl bg-slate-50 border border-slate-200 text-xs text-left overflow-hidden">
-                {/* Bill Metadata Header: Customer, Bill No & Bill Date */}
-                <div className="px-4 py-3 bg-white border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <div className="min-w-0 sm:col-span-2">
+                {/* Bill Metadata Header: Customer, Bill No, Bill Date & Generated On */}
+                <div className="px-4 py-3 bg-white border-b border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="min-w-0 col-span-2">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Customer / Party
                     </div>
                     <div className="font-bold text-slate-900 truncate mt-0.5">
                       {successBill.customer_name}
                     </div>
+                    <div className="text-[11px] font-mono font-bold text-blue-700 mt-0.5">
+                      Bill #{successBill.bill_number}
+                    </div>
                   </div>
-                  <div className="sm:text-right">
+                  <div>
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Bill Date
                     </div>
                     <div className="font-bold text-slate-900 inline-flex items-center gap-1 mt-0.5">
                       <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                       <span>{formatDate(successBill.bill_date)}</span>
+                    </div>
+                  </div>
+                  <div className="sm:text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Generated On
+                    </div>
+                    <div className="font-semibold text-slate-700 inline-flex items-center gap-1 mt-0.5">
+                      <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span>{generatedAtDisplay || formatDate(successBill.bill_date)}</span>
                     </div>
                   </div>
                 </div>
@@ -1263,6 +1485,13 @@ export default function CreateBillPage() {
             );
           })()}
           <div className="pt-2 flex flex-wrap justify-center gap-2.5 sm:gap-3">
+            <Link
+              href={`/sales?bill=${encodeURIComponent(successBill.bill_number)}`}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>View / Print Invoice</span>
+            </Link>
             <button
               type="button"
               onClick={() => populateFormForEdit(successBill, getCustomers(), cementBrands, rodSizes)}
@@ -2108,16 +2337,8 @@ export default function CreateBillPage() {
             )}
 
             {category !== "cement" && category !== "rod" && (
-              <div className="bg-white rounded-2xl border border-blue-200 shadow-2xs overflow-hidden">
-                <datalist id="sales-hardware-catalog">
-                  {hardwareItems.map((h) => (
-                    <option key={h.id} value={h.name}>
-                      {h.name} ({h.unit} • ₹{h.defaultRate})
-                    </option>
-                  ))}
-                </datalist>
-
-                <div className="px-4 py-3 bg-blue-50/50 border-b border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="bg-white rounded-2xl border border-blue-200 shadow-2xs overflow-visible">
+                <div className="px-4 py-3 bg-blue-50/50 border-b border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-t-2xl">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-blue-950 uppercase tracking-wider">
@@ -2128,7 +2349,7 @@ export default function CreateBillPage() {
                       </span>
                     </div>
                     <p className="text-[11px] text-blue-700/80 mt-0.5">
-                      {getCategoryConfig(category).desc} · Press Enter on Unit Rate to add next row
+                      {getCategoryConfig(category).desc} · Type any size like 1&quot; × 1/2&quot; or 3/4&quot; freely · Press Enter on Unit Rate to add next row
                     </p>
                   </div>
                   <span
@@ -2140,15 +2361,35 @@ export default function CreateBillPage() {
                   </span>
                 </div>
 
+                {/* Quick Size / Fraction Insert Bar for Plumbing, Electrical & Hardware descriptions */}
+                <div className="px-3 sm:px-4 py-2 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-bold text-slate-500 uppercase tracking-wider text-[10px] mr-1">
+                    Quick Size / Symbol (Row #{Math.min(activeDailyRowIdx + 1, dailyItems.length)}):
+                  </span>
+                  {QUICK_SIZE_CHIPS.map((tok) => (
+                    <button
+                      key={tok}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handleInsertQuickToken(tok)}
+                      className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 font-mono font-bold text-slate-800 hover:text-blue-700 transition-colors shadow-2xs"
+                      title={`Insert ${tok} into active product description`}
+                    >
+                      {tok}
+                    </button>
+                  ))}
+                </div>
+
                 {!isMobile ? (
                   <div className="w-full text-xs">
                     {/* CSS Grid Header — identical column tracks as body rows */}
-                    <div className="grid grid-cols-[20px_minmax(0,3fr)_minmax(72px,1fr)_minmax(66px,0.72fr)_minmax(88px,0.9fr)_minmax(82px,0.9fr)] items-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
+                    <div className="grid grid-cols-[20px_minmax(0,2.7fr)_minmax(72px,0.9fr)_minmax(68px,0.7fr)_minmax(66px,0.7fr)_minmax(86px,0.85fr)_minmax(84px,0.9fr)] items-center gap-2 px-3 py-2.5 bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
                       <div className="text-center whitespace-nowrap">#</div>
                       <div className="whitespace-nowrap truncate">
                         Product Name / Description <span className="text-rose-500">*</span>
                       </div>
                       <div className="whitespace-nowrap">Brand</div>
+                      <div className="text-center whitespace-nowrap">Unit</div>
                       <div className="text-center whitespace-nowrap">
                         Quantity <span className="text-rose-500">*</span>
                       </div>
@@ -2160,26 +2401,69 @@ export default function CreateBillPage() {
 
                     {/* CSS Grid Body Rows */}
                     <div className="divide-y divide-slate-100">
-                      {dailyItems.map((item, idx) => (
+                      {dailyItems.map((item, idx) => {
+                        const qText = String(item.name || "").trim().toLowerCase();
+                        const matchingSuggestions =
+                          focusedDailyRowIdx === idx && qText.length >= 1
+                            ? smartItemSuggestions
+                                .filter((s) => s.name.toLowerCase().includes(qText) && s.name.toLowerCase() !== qText)
+                                .slice(0, 6)
+                            : [];
+                        return (
                         <div
                           key={idx}
-                          className="grid grid-cols-[20px_minmax(0,3fr)_minmax(72px,1fr)_minmax(66px,0.72fr)_minmax(88px,0.9fr)_minmax(82px,0.9fr)] items-center gap-2 px-3 py-2 hover:bg-blue-50/20 transition-colors"
+                          className="grid grid-cols-[20px_minmax(0,2.7fr)_minmax(72px,0.9fr)_minmax(68px,0.7fr)_minmax(66px,0.7fr)_minmax(86px,0.85fr)_minmax(84px,0.9fr)] items-center gap-2 px-3 py-2 hover:bg-blue-50/20 transition-colors"
                         >
                           <div className="text-center font-bold text-slate-500 tabular-nums">
                             {idx + 1}
                           </div>
 
-                          <div className="min-w-0">
+                          <div className="min-w-0 relative">
                             <input
                               ref={(el) => { dailyFirstRefs.current[idx] = el; }}
                               type="text"
                               required
-                              list="sales-hardware-catalog"
-                              placeholder="Product / Item Description"
+                              autoComplete="off"
+                              placeholder='e.g. 1" × 1/2" CPVC Tee or 3/4" Pipe'
                               value={item.name}
-                              onChange={(e) => handleDailyItemChange(idx, "name", e.target.value)}
+                              onFocus={() => {
+                                setActiveDailyRowIdx(idx);
+                                setFocusedDailyRowIdx(idx);
+                              }}
+                              onBlur={() => {
+                                setTimeout(() => {
+                                  setFocusedDailyRowIdx((prev) => (prev === idx ? null : prev));
+                                }, 150);
+                              }}
+                              onChange={(e) => {
+                                setActiveDailyRowIdx(idx);
+                                handleDailyItemChange(idx, "name", e.target.value);
+                              }}
                               className="w-full h-9 px-2.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                             />
+                            {matchingSuggestions.length > 0 && (
+                              <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+                                {matchingSuggestions.map((s) => (
+                                  <button
+                                    key={s.name}
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      handleSelectSuggestion(idx, s);
+                                    }}
+                                    className="w-full text-left px-3 py-2 hover:bg-blue-50 flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <span className="font-semibold text-slate-900 truncate">
+                                      {s.name}
+                                      {s.brand ? <span className="text-slate-400 font-normal"> ({s.brand})</span> : null}
+                                    </span>
+                                    <span className="text-[11px] font-mono text-blue-700 shrink-0">
+                                      {s.rate > 0 ? `₹${s.rate}/${s.unit}` : s.unit}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <div className="min-w-0">
@@ -2187,9 +2471,28 @@ export default function CreateBillPage() {
                               type="text"
                               placeholder="Brand"
                               value={item.brand || ""}
+                              onFocus={() => setActiveDailyRowIdx(idx)}
                               onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
                               className="w-full h-9 px-2 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                             />
+                          </div>
+
+                          <div className="min-w-0">
+                            <select
+                              value={item.unit || "Pcs"}
+                              aria-label={`Unit for row ${idx + 1}`}
+                              onChange={(e) => handleDailyItemChange(idx, "unit", e.target.value)}
+                              className="w-full h-9 px-1.5 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            >
+                              {COMMON_ITEM_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                              {item.unit && !COMMON_ITEM_UNITS.includes(item.unit) && (
+                                <option value={item.unit}>{item.unit}</option>
+                              )}
+                            </select>
                           </div>
 
                           <div className="min-w-0">
@@ -2200,6 +2503,7 @@ export default function CreateBillPage() {
                               required
                               placeholder="Qty"
                               value={item.qty}
+                              onFocus={() => setActiveDailyRowIdx(idx)}
                               onChange={(e) => handleDailyItemChange(idx, "qty", e.target.value)}
                               className="w-full h-9 px-2 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                             />
@@ -2216,6 +2520,7 @@ export default function CreateBillPage() {
                               required
                               placeholder="0.00"
                               value={item.rate}
+                              onFocus={() => setActiveDailyRowIdx(idx)}
                               onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
@@ -2243,12 +2548,21 @@ export default function CreateBillPage() {
                             )}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
                   <div className="p-3 space-y-2.5">
-                    {dailyItems.map((item, idx) => (
+                    {dailyItems.map((item, idx) => {
+                      const qText = String(item.name || "").trim().toLowerCase();
+                      const matchingSuggestions =
+                        focusedDailyRowIdx === idx && qText.length >= 1
+                          ? smartItemSuggestions
+                              .filter((s) => s.name.toLowerCase().includes(qText) && s.name.toLowerCase() !== qText)
+                              .slice(0, 6)
+                          : [];
+                      return (
                       <div key={idx} className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3 space-y-2.5">
                         <div className="flex items-center justify-between">
                           <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-full">
@@ -2266,7 +2580,7 @@ export default function CreateBillPage() {
                           )}
                         </div>
                         {/* Row 1: Product Name full-width */}
-                        <div>
+                        <div className="relative">
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Product Name / Description <span className="text-rose-500">*</span>
                           </label>
@@ -2274,23 +2588,75 @@ export default function CreateBillPage() {
                             ref={(el) => { dailyFirstRefs.current[idx] = el; }}
                             type="text"
                             required
-                            list="sales-hardware-catalog"
-                            placeholder="e.g. Anchor 16A Switch / 2.5mm Wire"
+                            autoComplete="off"
+                            placeholder='e.g. 1" × 1/2" CPVC Tee or 3/4" Pipe'
                             value={item.name}
-                            onChange={(e) => handleDailyItemChange(idx, "name", e.target.value)}
+                            onFocus={() => {
+                              setActiveDailyRowIdx(idx);
+                              setFocusedDailyRowIdx(idx);
+                            }}
+                            onBlur={() => {
+                              setTimeout(() => {
+                                setFocusedDailyRowIdx((prev) => (prev === idx ? null : prev));
+                              }, 150);
+                            }}
+                            onChange={(e) => {
+                              setActiveDailyRowIdx(idx);
+                              handleDailyItemChange(idx, "name", e.target.value);
+                            }}
                             className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                           />
+                          {matchingSuggestions.length > 0 && (
+                            <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
+                              {matchingSuggestions.map((s) => (
+                                <button
+                                  key={s.name}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    handleSelectSuggestion(idx, s);
+                                  }}
+                                  className="w-full text-left px-3 py-2 hover:bg-blue-50 flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <span className="font-semibold text-slate-900 truncate">{s.name}</span>
+                                  <span className="text-[11px] font-mono text-blue-700 shrink-0">
+                                    {s.rate > 0 ? `₹${s.rate}/${s.unit}` : s.unit}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                        {/* Row 2: Brand full-width */}
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">Brand</label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Havells"
-                            value={item.brand || ""}
-                            onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
-                            className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:text-slate-400"
-                          />
+                        {/* Row 2: Brand & Unit */}
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Brand</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Prince, Havells"
+                              value={item.brand || ""}
+                              onFocus={() => setActiveDailyRowIdx(idx)}
+                              onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
+                              className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:text-slate-400"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Unit</label>
+                            <select
+                              value={item.unit || "Pcs"}
+                              onChange={(e) => handleDailyItemChange(idx, "unit", e.target.value)}
+                              className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            >
+                              {COMMON_ITEM_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                              {item.unit && !COMMON_ITEM_UNITS.includes(item.unit) && (
+                                <option value={item.unit}>{item.unit}</option>
+                              )}
+                            </select>
+                          </div>
                         </div>
                         {/* Row 3: Qty, Unit Rate, and Item Total in 3-col grid */}
                         <div className="grid grid-cols-3 gap-2">
@@ -2336,7 +2702,8 @@ export default function CreateBillPage() {
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -2558,11 +2925,20 @@ export default function CreateBillPage() {
                   </Link>
                   <button
                     type="submit"
-                    disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0}
+                    disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0 || isSavingBill}
                     className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
                   >
-                    <Save className="w-4 h-4" />
-                    <span>{editingBill ? "Update & Save Invoice" : "Post Bill & Save"}</span>
+                    {isSavingBill ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Saving to Supabase...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4" />
+                        <span>{editingBill ? "Update & Save Invoice" : "Post Bill & Save"}</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -2792,11 +3168,20 @@ export default function CreateBillPage() {
             </div>
             <button
               type="submit"
-              disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0}
+              disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0 || isSavingBill}
               className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
             >
-              <Save className="w-4 h-4" />
-              <span>{editingBill ? "Update & Save" : "Post Bill & Save"}</span>
+              {isSavingBill ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>{editingBill ? "Update & Save" : "Post Bill & Save"}</span>
+                </>
+              )}
             </button>
           </div>
         </form>

@@ -123,6 +123,21 @@ export default function Header() {
 
         {/* Right: Logout (only show sync alert if setup needed or error) */}
         <div className="flex items-center gap-2 shrink-0">
+          {syncStatus.state === "syncing" && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
+              <span>Saving...</span>
+            </span>
+          )}
+          {syncStatus.state === "synced" && (
+            <span
+              title={syncStatus.lastSyncedAt ? `Last synced at ${syncStatus.lastSyncedAt}` : "Synced with Supabase"}
+              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>Synced</span>
+            </span>
+          )}
           {syncStatus.state === "setup_required" && (
             <Link
               href="/settings?section=data"
@@ -136,7 +151,8 @@ export default function Header() {
           {syncStatus.state === "error" && (
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                await flushPendingErpSync();
                 void fetchAndSyncBusinessProfile();
                 void syncAllErpDataFromServer(true);
               }}

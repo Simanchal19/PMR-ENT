@@ -188,6 +188,8 @@ export default function DashboardPage() {
     totalInventoryValue: number;
   } | null>(null);
   const [recentBills, setRecentBills] = useState<Bill[]>([]);
+  const [latestBills, setLatestBills] = useState<Bill[]>([]);
+  const [recentScope, setRecentScope] = useState<"today" | "latest">("today");
   const [searchCustomers, setSearchCustomers] = useState<Customer[]>([]);
   const [searchBills, setSearchBills] = useState<Bill[]>([]);
   const [searchPurchaseBills, setSearchPurchaseBills] = useState<PurchaseBill[]>([]);
@@ -243,12 +245,16 @@ export default function DashboardPage() {
 
       const filteredBills = s.bills;
 
-      // Recent Invoices & Transactions strictly shows today's posted bills
+      // Recent Invoices & Transactions: today's posted bills + latest 10 posted bills
       const todayYMD = getTodayYMD();
-      const todaysPostedBills = getBills()
-        .filter((b) => b.status === "posted" && normalizeToYMD(b.bill_date) === todayYMD)
+      const allPostedSorted = getBills()
+        .filter((b) => b.status === "posted")
         .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || ""));
+      const todaysPostedBills = allPostedSorted.filter(
+        (b) => normalizeToYMD(b.bill_date) === todayYMD
+      );
       setRecentBills(todaysPostedBills);
+      setLatestBills(allPostedSorted.slice(0, 10));
 
       // Category Breakdown (same figures as the Total Sales card)
       setCategoryData(
@@ -1030,35 +1036,81 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent Invoices & Transactions */}
+      {(() => {
+        const displayedRecentBills =
+          recentScope === "latest" || (recentScope === "today" && recentBills.length === 0 && latestBills.length > 0)
+            ? latestBills
+            : recentBills;
+        const showingLatestFallback =
+          recentScope === "today" && recentBills.length === 0 && latestBills.length > 0;
+
+        return (
       <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="p-3.5 sm:p-5 border-b border-slate-200 flex items-center justify-between gap-2">
+        <div className="p-3.5 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <h3 className="font-bold text-slate-900 text-sm">
-              Recent Invoices & Transactions
+              Recent Invoices &amp; Transactions
             </h3>
             <p className="text-xs text-slate-500">
-              Showing bills for{" "}
-              <span className="font-semibold text-slate-700">
-                Today ({formatDisplayDate(getTodayYMD())})
-              </span>
+              {recentScope === "latest" || showingLatestFallback ? (
+                <>
+                  Showing <span className="font-semibold text-slate-700">Latest {displayedRecentBills.length} Posted Bills</span>
+                  {showingLatestFallback && (
+                    <span className="text-slate-400"> (0 dated today {formatDisplayDate(getTodayYMD())})</span>
+                  )}
+                </>
+              ) : (
+                <>
+                  Showing bills for{" "}
+                  <span className="font-semibold text-slate-700">
+                    Today ({formatDisplayDate(getTodayYMD())})
+                  </span>
+                </>
+              )}
             </p>
           </div>
-          <Link
-            href="/sales"
-            className="text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1 shrink-0"
-          >
-            <span>View All Bills</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setRecentScope("today")}
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  recentScope === "today" && !showingLatestFallback
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Today ({recentBills.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecentScope("latest")}
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  recentScope === "latest" || showingLatestFallback
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Latest 10
+              </button>
+            </div>
+            <Link
+              href="/sales"
+              className="text-xs font-bold text-blue-600 hover:text-blue-800 transition-colors flex items-center gap-1 shrink-0"
+            >
+              <span>View All Bills</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
         </div>
 
         {/* Mobile Compact Transaction Cards (< 768px) */}
         <div className="md:hidden divide-y divide-slate-100">
-          {recentBills.length === 0 ? (
+          {displayedRecentBills.length === 0 ? (
             <div className="py-6 px-4 text-center space-y-2.5">
               <Receipt className="w-6 h-6 text-slate-300 mx-auto" />
               <p className="text-xs font-medium text-slate-500">
-                No sales invoices recorded for today ({formatDisplayDate(getTodayYMD())}).
+                No sales invoices recorded yet.
               </p>
               <Link
                 href="/sales/new"
@@ -1069,7 +1121,7 @@ export default function DashboardPage() {
               </Link>
             </div>
           ) : (
-            recentBills.map((bill) => {
+            displayedRecentBills.map((bill) => {
               const conf = getCategoryConfig(bill.bill_category);
               const catBadgeClass = conf.badgeClass;
               const catLabel = conf.shortLabel;
@@ -1078,7 +1130,11 @@ export default function DashboardPage() {
                 bill.payment_status === "legacy_paid_yes" || bill.payment_status === "paid";
 
               return (
-                <div key={bill.id} className="p-3 hover:bg-slate-50/70 transition-colors space-y-1.5">
+                <Link
+                  key={bill.id}
+                  href={`/sales?bill=${encodeURIComponent(bill.bill_number)}`}
+                  className="block p-3 hover:bg-slate-50/70 transition-colors space-y-1.5"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1132,22 +1188,24 @@ export default function DashboardPage() {
                         ? `${bill.cement_details.qty_bags} Bags (${bill.cement_details.cement_type})`
                         : bill.rod_details
                         ? `${bill.rod_details.qty_kg} Kg (${bill.rod_details.rod_size})`
-                        : "Electrical Goods"}
+                        : bill.items && bill.items.length > 0
+                        ? bill.items[0].item_name
+                        : `${conf.shortLabel} Goods`}
                     </span>
                   </div>
-                </div>
+                </Link>
               );
             })
           )}
         </div>
 
-        {/* Desktop & Tablet Data Table (>= 768px) — Preserved Unchanged */}
+        {/* Desktop & Tablet Data Table (>= 768px) */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 font-bold uppercase tracking-wider text-[11px]">
               <tr>
                 <th className="py-3 px-4">Bill No</th>
-                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Bill Date</th>
                 <th className="py-3 px-4">Customer</th>
                 <th className="py-3 px-4">Category</th>
                 <th className="py-3 px-4">Details / Brand</th>
@@ -1156,17 +1214,22 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
-              {recentBills.length === 0 ? (
+              {displayedRecentBills.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400 text-xs font-medium">
-                    No sales invoices recorded for today ({formatDisplayDate(getTodayYMD())}). Click &quot;Create Bill&quot; to post an invoice.
+                    No sales invoices recorded yet. Click &quot;Create Bill&quot; to post an invoice.
                   </td>
                 </tr>
               ) : (
-                recentBills.map((bill) => (
+                displayedRecentBills.map((bill) => (
                   <tr key={bill.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-4 font-bold text-blue-600">
-                      {bill.bill_number}
+                      <Link
+                        href={`/sales?bill=${encodeURIComponent(bill.bill_number)}`}
+                        className="hover:underline"
+                      >
+                        {bill.bill_number}
+                      </Link>
                     </td>
                     <td className="py-3 px-4 text-slate-500 font-medium">
                       {formatDate(bill.bill_date)}
@@ -1240,6 +1303,8 @@ export default function DashboardPage() {
           </table>
         </div>
       </div>
+        );
+      })()}
     </div>
   );
 }

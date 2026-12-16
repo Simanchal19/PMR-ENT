@@ -18,6 +18,7 @@ export default function SalesPage() {
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [billToDelete, setBillToDelete] = useState<Bill | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [showAllBills, setShowAllBills] = useState(false);
 
   const handleConfirmDelete = () => {
     if (!billToDelete) return;
@@ -37,10 +38,22 @@ export default function SalesPage() {
   };
 
   const loadData = () => {
-    setBills(getBills());
+    const list = getBills();
+    setBills(list);
     setPayments(getPayments().filter((p) => p.status === "posted"));
     setReturns(getReturns().filter((r) => r.status === "approved" || r.is_verified));
     setBusinessProfile(getBusinessProfile());
+    if (typeof window !== "undefined") {
+      const billParam = new URLSearchParams(window.location.search).get("bill");
+      if (billParam) {
+        const matched = list.find(
+          (b) => b.bill_number.toLowerCase() === billParam.trim().toLowerCase()
+        );
+        if (matched) {
+          setSelectedBill((prev) => prev || matched);
+        }
+      }
+    }
   };
 
   useEffect(() => {
@@ -50,6 +63,15 @@ export default function SalesPage() {
       const catParam = params.get("category");
       if (catParam && BILL_CATEGORIES.some((c) => c.id === catParam)) {
         setCategoryFilter(catParam as BillCategory);
+      }
+      const billParam = params.get("bill");
+      if (billParam) {
+        const matched = getBills().find(
+          (b) => b.bill_number.toLowerCase() === billParam.trim().toLowerCase()
+        );
+        if (matched) {
+          setSelectedBill(matched);
+        }
       }
     }
     window.addEventListener("tpm_data_updated", loadData);
@@ -182,7 +204,7 @@ export default function SalesPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.slice(0, 50).map((bill) => (
+                (showAllBills ? filtered : filtered.slice(0, 50)).map((bill) => (
                   <tr key={bill.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-4 font-mono font-bold text-blue-600">
                       {bill.bill_number}
@@ -348,6 +370,20 @@ export default function SalesPage() {
             </tbody>
           </table>
         </div>
+        {filtered.length > 50 && (
+          <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
+            <span className="text-slate-500">
+              Showing {showAllBills ? filtered.length : 50} of {filtered.length} matching bills
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllBills((prev) => !prev)}
+              className="px-3 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-bold text-blue-700 transition-colors"
+            >
+              {showAllBills ? "Show Latest 50" : `Show All ${filtered.length} Bills`}
+            </button>
+          </div>
+        )}
       </div>
     </div>
 

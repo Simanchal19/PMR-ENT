@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import { fetchAndSyncBusinessProfile } from "@/lib/storage";
 import {
   syncAllErpDataFromServer,
+  flushPendingErpSync,
   getErpSyncStatus,
   ErpSyncStatus,
 } from "@/lib/erpSync";
@@ -27,6 +28,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const [isInitialSyncReady, setIsInitialSyncReady] = useState(isStandaloneRoute);
   const [syncStatus, setSyncStatus] = useState<ErpSyncStatus>(() => getErpSyncStatus());
+  const [retryingSync, setRetryingSync] = useState(false);
 
   useEffect(() => {
     const onSyncStatus = () => setSyncStatus(getErpSyncStatus());
@@ -54,10 +56,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }
     })();
 
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void syncAllErpDataFromServer();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [isStandaloneRoute]);
+
+  const handleRetrySync = async () => {
+    setRetryingSync(true);
+    try {
+      await flushPendingErpSync();
+      await syncAllErpDataFromServer();
+    } finally {
+      setRetryingSync(false);
+    }
+  };
 
   if (isStandaloneRoute) {
     return (
@@ -92,6 +112,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           </div>
         )}
+        {syncStatus.state === "error" && (
+          <div
+            role="alert"
+            className="bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-900 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span className="truncate">
+                <strong>Database Sync Error:</strong>{" "}
+                {syncStatus.error || "Latest changes have not been confirmed in Supabase."}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleRetrySync}
+              disabled={retryingSync}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] shrink-0 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${retryingSync ? "animate-spin" : ""}`} />
+              <span>{retryingSync ? "Retrying..." : "Retry Sync"}</span>
+            </button>
+          </div>
+        )}
         <main className="flex-1 p-3.5 sm:p-5 lg:px-6 lg:py-6 xl:px-8 xl:py-7 2xl:px-10 2xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-clip">
           {!isInitialSyncReady ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-slate-500">
@@ -108,4 +151,3 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
