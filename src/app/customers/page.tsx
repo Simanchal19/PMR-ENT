@@ -204,6 +204,7 @@ export default function CustomersPage() {
       category: string;
       particulars: string;
       goodsDescription?: string;
+      itemLines?: string[];
       labourAmount?: number;
       transportAmount?: number;
       debit: number;
@@ -220,12 +221,14 @@ export default function CustomersPage() {
     // 1. Bills (Debits)
     for (const b of customerBills) {
       let goodsDescription = "";
+      let itemLines: string[] | undefined;
       if (b.bill_category === "cement") {
         const cItems = (b.items || []).filter(it => !isServiceItem(it) && it.item_category === "cement");
         if (cItems.length > 1) {
-          goodsDescription = cItems
-            .map(it => `${it.item_name} — ${it.quantity} Bags @ ${formatCurrency(it.unit_price)}/bag`)
-            .join("; ");
+          itemLines = cItems.map(
+            it => `${it.item_name} — ${it.quantity} Bags @ ${formatCurrency(it.unit_price)}/bag`
+          );
+          goodsDescription = itemLines.join("; ");
         } else {
           const type = b.cement_details?.cement_type || "Cement";
           const bags = b.cement_details?.qty_bags || (cItems[0]?.quantity || 0);
@@ -237,12 +240,11 @@ export default function CustomersPage() {
       } else if (b.bill_category === "rod") {
         const rItems = (b.items || []).filter(it => !isServiceItem(it) && it.item_category === "rod");
         if (rItems.length > 1) {
-          goodsDescription = rItems
-            .map(it => {
-              const u = (it.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
-              return `${it.item_name} — ${Number(it.quantity || 0).toFixed(2)} ${u} @ ${formatCurrency(it.unit_price)}/${u === "Pcs" ? "pc" : "kg"}`;
-            })
-            .join("; ");
+          itemLines = rItems.map(it => {
+            const u = (it.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
+            return `${it.item_name} — ${Number(it.quantity || 0).toFixed(2)} ${u} @ ${formatCurrency(it.unit_price)}/${u === "Pcs" ? "pc" : "kg"}`;
+          });
+          goodsDescription = itemLines.join("; ");
         } else {
           const singleUnit = (rItems[0]?.unit || "").toUpperCase() === "PCS" ? "Pcs" : "Kg";
           const size = b.rod_details?.rod_size || "Steel";
@@ -255,7 +257,9 @@ export default function CustomersPage() {
       } else {
         const goodsItems = (b.items || []).filter(it => !isServiceItem(it));
         if (goodsItems.length > 0) {
-          goodsDescription = goodsItems.map(it => `${it.item_name}${it.brand ? ` [${it.brand}]` : ""} (Qty: ${it.quantity})`).join(", ");
+          const formatted = goodsItems.map(it => `${it.item_name}${it.brand ? ` [${it.brand}]` : ""} (Qty: ${it.quantity})`);
+          if (formatted.length > 1) itemLines = formatted;
+          goodsDescription = formatted.join(", ");
         } else {
           goodsDescription = `${getCategoryConfig(b.bill_category).shortLabel} Items Supply`;
         }
@@ -287,6 +291,7 @@ export default function CustomersPage() {
         category: b.bill_category.toUpperCase(),
         particulars,
         goodsDescription,
+        itemLines,
         labourAmount: b.labour_amount,
         transportAmount: b.transport_amount,
         debit: b.total_amount || 0,
@@ -864,7 +869,7 @@ export default function CustomersPage() {
                       {/* Document Sheet Container: Print & PDF Optimized */}
                       <div
                         id="printable-ledger-doc"
-                        className="bg-white text-slate-900 p-5 sm:p-6 space-y-3.5 text-xs rounded-xl border border-slate-300 shadow-xl box-border font-sans w-[740px] max-w-full shrink-0 my-1 mx-auto"
+                        className="bg-white text-slate-900 p-5 sm:p-6 space-y-3.5 text-xs rounded-xl border border-slate-300 shadow-xl box-border font-sans w-[740px] lg:w-[860px] max-w-full shrink-0 my-1 mx-auto"
                       >
                         {/* 1. Official Header / Business Letterhead */}
                         <div className="flex items-center justify-between pb-3 border-b-2 border-slate-900">
@@ -964,13 +969,13 @@ export default function CustomersPage() {
                         <div className="border border-slate-300 rounded-xl overflow-hidden shadow-2xs">
                           <table className="w-full table-fixed text-left text-[11px] border-collapse">
                             <colgroup>
-                              <col style={{ width: "11%" }} />
-                              <col style={{ width: "16%" }} />
-                              <col style={{ width: "27%" }} />
                               <col style={{ width: "10%" }} />
-                              <col style={{ width: "11%" }} />
-                              <col style={{ width: "11%" }} />
                               <col style={{ width: "14%" }} />
+                              <col style={{ width: "34%" }} />
+                              <col style={{ width: "9%" }} />
+                              <col style={{ width: "11%" }} />
+                              <col style={{ width: "10%" }} />
+                              <col style={{ width: "12%" }} />
                             </colgroup>
                             <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[10px] uppercase">
                               <tr>
@@ -987,23 +992,23 @@ export default function CustomersPage() {
                               {/* Opening Balance Row if present */}
                               {selectedCustomer.opening_balance !== 0 && (
                                 <tr className="bg-slate-50/70 italic text-[10px]">
-                                  <td className="py-2 px-2 font-mono text-slate-500">—</td>
-                                  <td className="py-2 px-2 font-mono text-slate-500 truncate">OB-001</td>
-                                  <td className="py-2 px-2 font-semibold text-slate-800 truncate">Opening Balance Brought Forward</td>
-                                  <td className="py-2 px-1 text-center">
+                                  <td className="py-2.5 px-2 align-top font-mono text-slate-500">—</td>
+                                  <td className="py-2.5 px-2 align-top font-mono text-slate-500">OB-001</td>
+                                  <td className="py-2.5 px-2 align-top font-semibold text-slate-800">Opening Balance Brought Forward</td>
+                                  <td className="py-2.5 px-1 align-top text-center">
                                     <div className="flex justify-center">
                                       <div className="inline-flex items-center justify-center h-5 px-2 rounded bg-slate-200 text-slate-700 font-bold font-mono text-[8px] leading-none">
                                         OP
                                       </div>
                                     </div>
                                   </td>
-                                  <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
+                                  <td className="py-2.5 px-2 align-top text-right font-mono whitespace-nowrap">
                                     {selectedCustomer.opening_balance > 0 ? formatCurrency(selectedCustomer.opening_balance) : "—"}
                                   </td>
-                                  <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
+                                  <td className="py-2.5 px-2 align-top text-right font-mono whitespace-nowrap">
                                     {selectedCustomer.opening_balance < 0 ? formatCurrency(Math.abs(selectedCustomer.opening_balance)) : "—"}
                                   </td>
-                                  <td className="py-2 px-2.5 text-right font-bold font-mono text-slate-900 whitespace-nowrap">
+                                  <td className="py-2.5 px-2.5 align-top text-right font-bold font-mono text-slate-900 whitespace-nowrap">
                                     <span>{formatCurrency(Math.abs(selectedCustomer.opening_balance))}</span>
                                     <span className={`ml-1 text-[9px] font-black ${selectedCustomer.opening_balance > 0 ? "text-rose-700" : "text-emerald-700"}`}>
                                       {selectedCustomer.opening_balance > 0 ? "Dr" : "Cr"}
@@ -1021,16 +1026,29 @@ export default function CustomersPage() {
                               ) : (
                                 ledgerEntries.map((e) => (
                                   <tr key={e.id} className="hover:bg-slate-50/80 transition-colors">
-                                    <td className="py-2 px-2 font-mono text-slate-600 whitespace-nowrap text-[10px]">
+                                    <td className="py-2.5 px-2 align-top font-mono text-slate-600 whitespace-nowrap text-[10px]">
                                       {e.date}
                                     </td>
-                                    <td className="py-2 px-2 font-mono font-bold text-slate-900 text-[10px] break-words leading-tight" title={e.docNumber}>
+                                    <td className="py-2.5 px-2 align-top font-mono font-bold text-slate-900 text-[10px] break-words leading-tight" title={e.docNumber}>
                                       {e.docNumber}
                                     </td>
-                                    <td className="py-2.5 px-2 text-[10px] leading-snug">
-                                      <div className="font-semibold text-slate-900 break-words">
-                                        {e.goodsDescription || e.particulars}
-                                      </div>
+                                    <td className="py-2.5 px-2 align-top text-[10px] leading-snug">
+                                      {e.itemLines && e.itemLines.length > 1 ? (
+                                        <ul className="space-y-0.5 font-semibold text-slate-900">
+                                          {e.itemLines.map((line, idx) => (
+                                            <li key={idx} className="flex items-start gap-1.5 break-words">
+                                              <span className="text-[9px] font-mono text-slate-400 shrink-0 mt-[1px]">
+                                                {idx + 1}.
+                                              </span>
+                                              <span>{line}</span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : (
+                                        <div className="font-semibold text-slate-900 break-words">
+                                          {e.goodsDescription || e.particulars}
+                                        </div>
+                                      )}
                                       {(Boolean(e.labourAmount) || Boolean(e.transportAmount)) && (
                                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[9px]">
                                           {Boolean(e.labourAmount) && (
@@ -1048,7 +1066,7 @@ export default function CustomersPage() {
                                         </div>
                                       )}
                                     </td>
-                                    <td className="py-2 px-1 text-center">
+                                    <td className="py-2.5 px-1 align-top text-center">
                                       <div className="flex justify-center">
                                         <div className={`inline-flex items-center justify-center h-5 px-2 rounded text-[9px] font-bold leading-none whitespace-nowrap ${
                                           e.type === "BILL"
@@ -1061,13 +1079,13 @@ export default function CustomersPage() {
                                         </div>
                                       </div>
                                     </td>
-                                    <td className="py-2 px-2 text-right font-mono font-semibold text-slate-900 text-[10px] whitespace-nowrap">
+                                    <td className="py-2.5 px-2 align-top text-right font-mono font-semibold text-slate-900 text-[10px] whitespace-nowrap">
                                       {e.debit > 0 ? formatCurrency(e.debit) : "—"}
                                     </td>
-                                    <td className="py-2 px-2 text-right font-mono font-semibold text-emerald-700 text-[10px] whitespace-nowrap">
+                                    <td className="py-2.5 px-2 align-top text-right font-mono font-semibold text-emerald-700 text-[10px] whitespace-nowrap">
                                       {e.credit > 0 ? formatCurrency(e.credit) : "—"}
                                     </td>
-                                    <td className="py-2 px-2.5 text-right font-mono font-bold text-slate-900 whitespace-nowrap text-[10px]">
+                                    <td className="py-2.5 px-2.5 align-top text-right font-mono font-bold text-slate-900 whitespace-nowrap text-[10px]">
                                       <span>{formatCurrency(Math.abs(e.balance))}</span>
                                       <span className={`ml-1 text-[9px] font-black ${e.balance > 0 ? "text-rose-700" : e.balance < 0 ? "text-emerald-700" : "text-slate-400"}`}>
                                         {e.balance > 0 ? "Dr" : e.balance < 0 ? "Cr" : ""}
