@@ -10,33 +10,25 @@ import {
   X,
 } from "lucide-react";
 import { getTodayYMD } from "@/lib/dateUtils";
-import { BILL_CATEGORIES } from "@/lib/utils";
 import { Influencer, InfluencerSegment } from "@/lib/types";
 
-const SEGMENT_DISPLAY_NAME: Record<string, string> = {
-  mix: "Mix & Miscellaneous",
-  cement: "Cement",
-  rod: "Rod / Steel",
-  daily: "Electrical / Daily",
-  plumbing: "Plumbing",
-  hardware: "Hardware",
-  paints: "Putty & Paints",
-  machinery: "Motor & Machinery",
-  ceramic: "CP & Ceramic Items",
-};
+const INFLUENCER_SEGMENTS = [
+  "CEMENT & TMT ROD MISHTRY",
+  "ELECTRICIAN & PLUMBER",
+  "PAINTING & PAINTER",
+  "HARDWARE & CARPENTER",
+  "MIXED & MISCELLANEOUS",
+] as const;
 
 export const INFLUENCER_SEGMENT_OPTIONS: {
   num: number;
   value: InfluencerSegment;
   label: string;
-}[] = BILL_CATEGORIES.map((cat, idx) => {
-  const name = SEGMENT_DISPLAY_NAME[cat.id] || cat.label;
-  return {
-    num: idx + 1,
-    value: name,
-    label: `${idx + 1}. ${name}`,
-  };
-});
+}[] = INFLUENCER_SEGMENTS.map((name, idx) => ({
+  num: idx + 1,
+  value: name,
+  label: `${idx + 1}. ${name}`,
+}));
 
 export interface RegisterInfluencerPayload {
   organization: "shrisahusons";
