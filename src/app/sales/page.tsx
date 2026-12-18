@@ -2,16 +2,19 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { getBills, getPayments, getReturns, getBillSettlementInfo, getBusinessProfile, deleteBill } from "@/lib/storage";
+import { getBills, getPayments, getReturns, getCustomers, getBusinessBankAccounts, getBillSettlementInfo, getBusinessProfile, deleteBill } from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
-import { Bill, BillCategory, BusinessProfile, Payment, SalesReturn } from "@/lib/types";
+import { Bill, BillCategory, BusinessBankAccount, BusinessProfile, Customer, Payment, SalesReturn } from "@/lib/types";
 import { formatCurrency, formatDate, BILL_CATEGORIES, getCategoryConfig, getDocumentSequenceKey } from "@/lib/utils";
-import { Search, PlusCircle, Printer, Eye, Edit2, Trash2, AlertTriangle, X, Receipt } from "lucide-react";
+import { Search, PlusCircle, Eye, Edit2, Trash2, AlertTriangle, X, Receipt } from "lucide-react";
+import InvoicePreviewModal from "@/components/invoices/InvoicePreviewModal";
 
 export default function SalesPage() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [returns, setReturns] = useState<SalesReturn[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<BusinessBankAccount[]>([]);
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(getBusinessProfile());
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<"all" | BillCategory>("all");
@@ -42,6 +45,8 @@ export default function SalesPage() {
     setBills(list);
     setPayments(getPayments().filter((p) => p.status === "posted"));
     setReturns(getReturns().filter((r) => r.status === "approved" || r.is_verified));
+    setCustomers(getCustomers());
+    setBankAccounts(getBusinessBankAccounts());
     setBusinessProfile(getBusinessProfile());
     if (typeof window !== "undefined") {
       const billParam = new URLSearchParams(window.location.search).get("bill");
@@ -401,161 +406,32 @@ export default function SalesPage() {
       </div>
     </div>
 
-      {/* Invoice Preview Modal */}
+      {/* Redesigned Professional Tax Invoice / Bill Preview Modal */}
       {selectedBill && (() => {
-        const previewGoodsItems = selectedBill.items.filter(
-          (it) =>
-            it.unit !== "SERVICE" &&
-            !(it.item_name || "").toLowerCase().includes("labour") &&
-            !(it.item_name || "").toLowerCase().includes("transport")
-        );
-        const displayItems = previewGoodsItems.length > 0 ? previewGoodsItems : selectedBill.items;
+        const matchedCustomer =
+          customers.find((c) => c.id === selectedBill.customer_id) ||
+          customers.find(
+            (c) =>
+              c.name.trim().toUpperCase() ===
+              (selectedBill.customer_name || "").trim().toUpperCase()
+          ) ||
+          null;
+        const primaryBankAccount =
+          bankAccounts.find((b) => b.is_active) || bankAccounts[0] || null;
         return (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 print:static print:inset-auto print:bg-white print:p-0 print:block">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden print:max-w-none print:max-h-none print:shadow-none print:rounded-none print:overflow-visible print:block">
-            <div className="flex items-center justify-between px-5 sm:px-6 pt-4 pb-3 border-b border-slate-200 shrink-0 no-print">
-              <div className="flex items-center gap-2">
-                <Receipt className="w-5 h-5 text-blue-600" />
-                <h3 className="font-bold text-slate-900 text-base">Tax Invoice / Bill Preview</h3>
-              </div>
-              <button onClick={() => setSelectedBill(null)} className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Printable Invoice Card (Scrollable body on shorter screens) */}
-            <div className="px-5 sm:px-6 py-4 overflow-y-auto flex-1 min-h-0 print:p-0 print:overflow-visible">
-            <div id="printable-invoice-doc" className="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-4 text-xs font-mono print:border-0 print:rounded-none print:bg-white print:p-6">
-              <div className="text-center border-b border-dashed border-slate-300 pb-3">
-                <div className="font-bold text-base text-slate-900">{businessProfile.name}</div>
-                <div className="text-slate-500 text-[11px]">{businessProfile.address} • GSTIN: {businessProfile.gstin}</div>
-                <div className="text-slate-500 text-[11px]">Ph: {businessProfile.phone}</div>
-              </div>
-
-              <div className="flex justify-between">
-                <div>
-                  <span className="text-slate-400">INVOICE NO:</span> <strong className="text-slate-900 font-bold">{selectedBill.bill_number}</strong>
-                </div>
-                <div>
-                  <span className="text-slate-400">DATE:</span> <strong className="text-slate-900 font-bold">{formatDate(selectedBill.bill_date)}</strong>
-                </div>
-              </div>
-
-              <div className="border-t border-b border-slate-200 py-2">
-                <span className="text-slate-400">CUSTOMER / PARTY:</span>
-                <div className="font-bold text-slate-900 text-sm">{selectedBill.customer_name}</div>
-              </div>
-
-              <table className="w-full text-left">
-                <thead className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <tr>
-                    <th className="py-1">Description</th>
-                    <th className="py-1">Brand</th>
-                    <th className="py-1 text-center">Qty</th>
-                    <th className="py-1 text-right">Rate</th>
-                    <th className="py-1 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {displayItems.map((item, i) => (
-                    <tr key={i}>
-                      <td className="py-1.5 font-sans">{item.item_name}</td>
-                      <td className="py-1.5 font-sans text-slate-600">{item.brand || (item.item_category === "cement" && item.unit !== "SERVICE" ? item.item_name.replace(/\s*Cement$/i, "") : "-")}</td>
-                      <td className="py-1.5 text-center">{item.quantity} {item.unit}</td>
-                      <td className="py-1.5 text-right font-sans">{formatCurrency(item.unit_price, false)}</td>
-                      <td className="py-1.5 text-right font-sans font-bold">{formatCurrency(item.total_amount, false)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {(Boolean(selectedBill.labour_amount) || Boolean(selectedBill.transport_amount)) && (
-                <div className="border-t border-slate-200/80 pt-2 space-y-1 text-xs font-sans text-slate-600">
-                  <div className="flex justify-between">
-                    <span>Goods Subtotal:</span>
-                    <span>{formatCurrency(selectedBill.subtotal || (selectedBill.total_amount - (selectedBill.labour_amount || 0) - (selectedBill.transport_amount || 0)))}</span>
-                  </div>
-                  {selectedBill.labour_details ? (
-                    <>
-                      {Boolean(selectedBill.labour_details.loading?.total) && (
-                        <div className="flex justify-between">
-                          <span>Labour Loading ({selectedBill.labour_details.loading!.qty} × {formatCurrency(selectedBill.labour_details.loading!.rate)}):</span>
-                          <span className="font-semibold text-slate-800">+{formatCurrency(selectedBill.labour_details.loading!.total)}</span>
-                        </div>
-                      )}
-                      {Boolean(selectedBill.labour_details.unloading?.total) && (
-                        <div className="flex justify-between">
-                          <span>Labour Unloading ({selectedBill.labour_details.unloading!.qty} × {formatCurrency(selectedBill.labour_details.unloading!.rate)}):</span>
-                          <span className="font-semibold text-slate-800">+{formatCurrency(selectedBill.labour_details.unloading!.total)}</span>
-                        </div>
-                      )}
-                      {Boolean(selectedBill.labour_details.extra_load?.total) && (
-                        <div className="flex justify-between">
-                          <span>Labour Extra Load ({selectedBill.labour_details.extra_load!.qty} × {formatCurrency(selectedBill.labour_details.extra_load!.rate)}):</span>
-                          <span className="font-semibold text-slate-800">+{formatCurrency(selectedBill.labour_details.extra_load!.total)}</span>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    Boolean(selectedBill.labour_amount) && (
-                      <div className="flex justify-between">
-                        <span>Labour Charge:</span>
-                        <span className="font-semibold text-slate-800">+{formatCurrency(selectedBill.labour_amount || 0)}</span>
-                      </div>
-                    )
-                  )}
-                  {Boolean(selectedBill.transport_amount) && (
-                    <div className="flex justify-between">
-                      <span>Transport Charge:</span>
-                      <span className="font-semibold text-slate-800">+{formatCurrency(selectedBill.transport_amount || 0)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="border-t border-slate-300 pt-2 flex justify-between text-sm font-bold text-slate-900 font-sans">
-                <span>GRAND TOTAL:</span>
-                <span className="text-blue-700">{formatCurrency(selectedBill.total_amount)}</span>
-              </div>
-            </div>
-            </div>
-
-            <div className="px-5 sm:px-6 pb-4 pt-3 border-t border-slate-200 bg-white flex flex-wrap justify-end gap-2 shrink-0 no-print">
-              <button
-                onClick={() => setSelectedBill(null)}
-                className="px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 font-semibold text-xs"
-              >
-                Close
-              </button>
-              {selectedBill.status !== "voided" && (
-                <Link
-                  href={`/sales/new?edit=${selectedBill.id}`}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-semibold text-xs transition-colors"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Edit Invoice</span>
-                </Link>
-              )}
-              <button
-                onClick={() => {
-                  setDeleteError(null);
-                  setBillToDelete(selectedBill);
-                }}
-                className="flex items-center gap-1.5 px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold text-xs transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Invoice</span>
-              </button>
-              <button
-                onClick={handlePrintInvoice}
-                className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-xs shadow-sm"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print Invoice</span>
-              </button>
-            </div>
-          </div>
-        </div>
+          <InvoicePreviewModal
+            bill={selectedBill}
+            businessProfile={businessProfile}
+            customer={matchedCustomer}
+            settlement={settlementByBillId.get(selectedBill.id)}
+            bankAccount={primaryBankAccount}
+            onClose={() => setSelectedBill(null)}
+            onDelete={(bill) => {
+              setDeleteError(null);
+              setBillToDelete(bill);
+            }}
+            onPrint={handlePrintInvoice}
+          />
         );
       })()}
 

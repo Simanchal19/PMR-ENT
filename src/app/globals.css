@@ -102,4 +102,43 @@ h1, h2, h3, h4, .font-heading {
     background: white !important;
     box-sizing: border-box !important;
   }
+
+  body.printing-invoice,
+  body.printing-invoice html {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body.printing-invoice .invoice-modal-overlay,
+  body.printing-invoice .invoice-modal-shell,
+  body.printing-invoice .invoice-modal-scroll {
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    display: block !important;
+  }
+
+  body.printing-invoice #printable-invoice-doc thead {
+    display: table-header-group;
+  }
+
+  body.printing-invoice #printable-invoice-doc tfoot {
+    display: table-footer-group;
+  }
+
+  body.printing-invoice .invoice-avoid-break,
+  body.printing-invoice #printable-invoice-doc tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
