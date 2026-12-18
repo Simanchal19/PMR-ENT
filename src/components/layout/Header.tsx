@@ -106,25 +106,25 @@ export default function Header() {
   };
 
   return (
-    <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-2xs no-print">
+    <header className="bg-white border-b border-[#E5EAF0] sticky top-0 z-40 shadow-2xs no-print">
       {/* Desktop Header (1024px and above) */}
-      <div className="hidden lg:flex h-16 px-6 xl:px-8 2xl:px-10 max-w-[1920px] w-full mx-auto items-center justify-between">
+      <div className="hidden lg:flex h-[86px] px-8 xl:px-10 max-w-[1920px] w-full mx-auto items-center justify-between gap-4">
         {/* Left: Organization Title */}
         <div className="flex items-center gap-4 min-w-0">
-          <div className="min-w-0">
-            <h2 className="text-base font-bold text-[#14243A] tracking-tight truncate uppercase">
+          <div className="min-w-0 flex flex-col justify-center">
+            <h2 className="text-lg font-bold text-[#14263D] tracking-tight truncate uppercase leading-snug">
               {businessProfile.name}
             </h2>
-            <p className="text-xs text-slate-500 font-medium truncate">
+            <p className="text-xs text-slate-500 font-medium truncate mt-0.5">
               {businessProfile.tagline || "Building Materials, Cement, Steel & Electricals ERP"}
             </p>
           </div>
         </div>
 
-        {/* Right: Logout (only show sync alert if setup needed or error) */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Right: Sync Status & Logout */}
+        <div className="flex items-center gap-2.5 shrink-0">
           {syncStatus.state === "syncing" && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
+            <span className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
               <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
               <span>Saving...</span>
             </span>
@@ -132,9 +132,9 @@ export default function Header() {
           {syncStatus.state === "synced" && (
             <span
               title={syncStatus.lastSyncedAt ? `Last synced at ${syncStatus.lastSyncedAt}` : "Synced with Supabase"}
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold"
+              className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[#059669] text-xs font-semibold"
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="w-2 h-2 rounded-full bg-[#059669]" />
               <span>Synced</span>
             </span>
           )}
@@ -142,7 +142,7 @@ export default function Header() {
             <Link
               href="/settings?section=data"
               title="Run the Supabase sync table migration in Settings"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
+              className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition-colors"
             >
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
               <span>Sync Setup Needed</span>
@@ -157,9 +157,9 @@ export default function Header() {
                 void syncAllErpDataFromServer(true);
               }}
               title={syncStatus.error || "Sync error — click to retry"}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold hover:bg-rose-100 transition-colors"
+              className="inline-flex h-9 items-center gap-1.5 px-3 rounded-lg bg-rose-50 border border-rose-200 text-[#DC264B] text-xs font-semibold hover:bg-rose-100 transition-colors"
             >
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+              <AlertTriangle className="w-3.5 h-3.5 text-[#DC264B]" />
               <span>Retry Sync</span>
             </button>
           )}
@@ -167,10 +167,10 @@ export default function Header() {
             type="button"
             onClick={handleLogout}
             title="Sign out of TPM ERP"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700 text-xs font-semibold transition-colors shadow-2xs"
+            className="inline-flex h-9 items-center gap-1.5 px-3.5 rounded-lg bg-slate-50 hover:bg-rose-50 border border-[#E5EAF0] hover:border-rose-200 text-slate-700 hover:text-[#DC264B] text-xs font-semibold transition-colors shadow-2xs"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Logout</span>
+            <span>Logout</span>
           </button>
         </div>
       </div>

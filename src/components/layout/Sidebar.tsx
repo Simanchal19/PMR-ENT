@@ -418,8 +418,8 @@ export default function Sidebar() {
     <>
       {/* Desktop Sidebar (1024px and above) */}
       <aside
-        className={`hidden lg:flex bg-[#14243A] text-white flex-col shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-[#0F1A2A] shadow-xl no-print transition-all duration-200 ${
-          collapsed ? "w-16" : "w-64"
+        className={`hidden lg:flex bg-[#102238] text-white flex-col shrink-0 lg:sticky lg:top-0 lg:h-screen border-r border-[#0B1829] shadow-xl no-print transition-all duration-200 ${
+          collapsed ? "w-16" : "w-[280px]"
         }`}
       >
         {/* Brand Header + Collapse Toggle */}
@@ -533,7 +533,7 @@ export default function Sidebar() {
           />
 
           {/* Slide-in Navigation Panel */}
-          <div className="relative w-72 max-w-[82vw] bg-[#14243A] text-white flex flex-col min-h-full shadow-2xl border-r border-[#0F1A2A] z-10">
+          <div className="relative w-[280px] max-w-[85vw] bg-[#102238] text-white flex flex-col min-h-full shadow-2xl border-r border-[#0B1829] z-10">
             {/* Drawer Brand Header */}
             <div className="p-4 border-b border-slate-700/60 bg-[#0F1A2A]/90 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">

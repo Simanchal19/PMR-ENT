@@ -496,31 +496,31 @@ export default function PaymentGatewayPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 w-full min-w-0">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-200">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#14243A] text-white flex items-center justify-center shadow-sm shrink-0">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#E5EAF0]">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-[14px] bg-[#14263D] text-white flex items-center justify-center shadow-sm shrink-0">
             <ArrowLeftRight className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold text-[#14263D] tracking-tight leading-snug">
               Payment Gateway
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-relaxed">
               Unified inflow &amp; outflow center for Payments Received (Customers) and Payments Paid (Suppliers)
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => openModal("received")}
             data-testid="gateway-record-received-btn"
-            className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold shadow-sm transition-colors"
+            className="h-10 inline-flex items-center justify-center gap-1.5 bg-[#059669] hover:bg-emerald-700 text-white px-4 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors whitespace-nowrap"
           >
-            <ArrowDownLeft className="w-4 h-4" />
+            <ArrowDownLeft className="w-4 h-4 shrink-0" />
             <span>+ Payment Received</span>
           </button>
 
@@ -528,9 +528,9 @@ export default function PaymentGatewayPage() {
             type="button"
             onClick={() => openModal("paid")}
             data-testid="gateway-record-paid-btn"
-            className="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold shadow-sm transition-colors"
+            className="h-10 inline-flex items-center justify-center gap-1.5 bg-[#DC264B] hover:bg-rose-700 text-white px-4 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition-colors whitespace-nowrap"
           >
-            <ArrowUpRight className="w-4 h-4" />
+            <ArrowUpRight className="w-4 h-4 shrink-0" />
             <span>+ Payment Paid</span>
           </button>
         </div>
@@ -572,16 +572,21 @@ export default function PaymentGatewayPage() {
       )}
 
       {/* Top 3 KPI Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white rounded-2xl border border-emerald-200/80 p-4 sm:p-5 shadow-2xs flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-5 items-stretch">
+        <div className="h-full bg-white rounded-[16px] border border-[#E5EAF0] p-5 sm:p-6 shadow-2xs flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#059669] leading-snug pt-0.5">
               Payment Received (Inflow)
             </div>
-            <div className="text-2xl font-black text-emerald-700">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#059669] flex items-center justify-center shrink-0">
+              <ArrowDownLeft className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-2xl xl:text-[26px] font-black text-[#059669] tracking-tight tabular-nums leading-none">
               {formatCurrency(metrics.recTotal)}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-slate-500 leading-relaxed">
               {metrics.recCount} receipt{metrics.recCount === 1 ? "" : "s"} · Confirmed{" "}
               <span className="font-semibold text-slate-700">
                 {formatCurrency(metrics.recConfirmed)}
@@ -589,20 +594,22 @@ export default function PaymentGatewayPage() {
               {metrics.recPending > 0 ? ` · Pending ${formatCurrency(metrics.recPending)}` : ""}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <ArrowDownLeft className="w-5 h-5" />
-          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-rose-200/80 p-4 sm:p-5 shadow-2xs flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700">
+        <div className="h-full bg-white rounded-[16px] border border-[#E5EAF0] p-5 sm:p-6 shadow-2xs flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#DC264B] leading-snug pt-0.5">
               Payment Paid (Outflow)
             </div>
-            <div className="text-2xl font-black text-rose-700">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-[#DC264B] flex items-center justify-center shrink-0">
+              <ArrowUpRight className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-2xl xl:text-[26px] font-black text-[#DC264B] tracking-tight tabular-nums leading-none">
               {formatCurrency(metrics.paidTotal)}
             </div>
-            <div className="text-xs text-slate-500">
+            <div className="text-xs text-slate-500 leading-relaxed">
               {metrics.paidCount} voucher{metrics.paidCount === 1 ? "" : "s"} · Confirmed{" "}
               <span className="font-semibold text-slate-700">
                 {formatCurrency(metrics.paidConfirmed)}
@@ -610,53 +617,56 @@ export default function PaymentGatewayPage() {
               {metrics.paidPending > 0 ? ` · Pending ${formatCurrency(metrics.paidPending)}` : ""}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-            <ArrowUpRight className="w-5 h-5" />
-          </div>
         </div>
 
-        <div className="bg-[#14243A] text-white rounded-2xl p-4 sm:p-5 shadow-sm flex items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-300">
+        <div className="h-full sm:col-span-2 lg:col-span-1 bg-[#14263D] text-white rounded-[16px] border border-[#102238] p-5 sm:p-6 shadow-sm flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-blue-300 leading-snug pt-0.5">
               Net Payment Flow (In - Out)
             </div>
+            <div className="w-10 h-10 rounded-xl bg-white/10 text-blue-300 flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
             <div
-              className={`text-2xl font-black ${
+              className={`text-2xl xl:text-[26px] font-black tracking-tight tabular-nums leading-none ${
                 metrics.netFlow >= 0 ? "text-emerald-400" : "text-rose-400"
               }`}
             >
               {metrics.netFlow >= 0 ? "+" : "-"}
               {formatCurrency(Math.abs(metrics.netFlow))}
             </div>
-            <div className="text-xs text-slate-300">
+            <div className="text-xs text-slate-300 leading-relaxed">
               {metrics.totalCount} total transaction{metrics.totalCount === 1 ? "" : "s"} ·{" "}
               <Link href="/cash-flow" className="underline text-blue-300 hover:text-white">
                 Cash Outflows
               </Link>
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-white/10 text-blue-300 flex items-center justify-center shrink-0">
-            <Wallet className="w-5 h-5" />
-          </div>
         </div>
       </div>
 
-      {/* Filter & View Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      {/* Filter & Search Section */}
+      <div className="bg-white rounded-[16px] border border-[#E5EAF0] p-4 sm:p-5 shadow-2xs">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-center">
           {/* Tabs: All / Received / Paid */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start">
+          <div className="xl:col-span-5 grid grid-cols-3 sm:inline-flex items-center gap-1 bg-[#F5F7FA] border border-[#E5EAF0] p-1 rounded-xl w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setActiveTab("all")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
                 activeTab === "all"
-                  ? "bg-[#14243A] text-white shadow-2xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  ? "bg-[#14263D] text-white shadow-2xs"
+                  : "text-slate-600 hover:text-[#14263D]"
               }`}
             >
-              <span>All Payments</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px]">
+              <span className="truncate">All Payments</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] shrink-0 ${
+                  activeTab === "all" ? "bg-white/20 text-white" : "bg-slate-200/80 text-slate-700"
+                }`}
+              >
                 {metrics.totalCount}
               </span>
             </button>
@@ -664,17 +674,17 @@ export default function PaymentGatewayPage() {
             <button
               type="button"
               onClick={() => setActiveTab("received")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === "received"
-                  ? "bg-emerald-600 text-white shadow-2xs"
-                  : "text-emerald-800 hover:bg-emerald-50"
+                  ? "bg-[#059669] text-white shadow-2xs"
+                  : "text-[#059669] hover:bg-emerald-50"
               }`}
             >
-              <ArrowDownLeft className="w-3.5 h-3.5" />
-              <span>Payment Received</span>
+              <ArrowDownLeft className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+              <span className="truncate">Received</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                  activeTab === "received" ? "bg-white/25 text-white" : "bg-emerald-100 text-emerald-800"
+                className={`px-1.5 py-0.2 rounded-full text-[10px] shrink-0 ${
+                  activeTab === "received" ? "bg-white/25 text-white" : "bg-emerald-100 text-[#059669]"
                 }`}
               >
                 {metrics.recCount}
@@ -684,17 +694,17 @@ export default function PaymentGatewayPage() {
             <button
               type="button"
               onClick={() => setActiveTab("paid")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+              className={`h-8 px-2.5 sm:px-3 rounded-lg text-[11px] sm:text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
                 activeTab === "paid"
-                  ? "bg-rose-600 text-white shadow-2xs"
-                  : "text-rose-800 hover:bg-rose-50"
+                  ? "bg-[#DC264B] text-white shadow-2xs"
+                  : "text-[#DC264B] hover:bg-rose-50"
               }`}
             >
-              <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>Payment Paid</span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+              <span className="truncate">Paid</span>
               <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                  activeTab === "paid" ? "bg-white/25 text-white" : "bg-rose-100 text-rose-800"
+                className={`px-1.5 py-0.2 rounded-full text-[10px] shrink-0 ${
+                  activeTab === "paid" ? "bg-white/25 text-white" : "bg-rose-100 text-[#DC264B]"
                 }`}
               >
                 {metrics.paidCount}
@@ -702,20 +712,20 @@ export default function PaymentGatewayPage() {
             </button>
           </div>
 
-          {/* Search + Date + Mode Filters */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px] sm:w-64">
+          {/* Search + Date + Payment Mode Controls */}
+          <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+            <div className="relative sm:col-span-5">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search party, receipt/voucher #, UTR..."
-                className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-full h-10 pl-8 pr-3 text-xs rounded-xl border border-[#E5EAF0] bg-white text-[#14263D] focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
             </div>
 
-            <div className="relative">
+            <div className="relative sm:col-span-3">
               <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="date"
@@ -723,61 +733,66 @@ export default function PaymentGatewayPage() {
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
                 title="Filter by transaction date"
-                className="pl-8 pr-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-full h-10 pl-8 pr-2.5 text-xs rounded-xl border border-[#E5EAF0] bg-white font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
             </div>
 
-            <select
-              value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value as ModeFilter)}
-              className="px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-            >
-              {MODE_FILTER_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+            <div className={`${search || dateFilter || modeFilter !== "ALL" ? "sm:col-span-3" : "sm:col-span-4"}`}>
+              <select
+                value={modeFilter}
+                onChange={(e) => setModeFilter(e.target.value as ModeFilter)}
+                className="w-full h-10 px-3 text-xs rounded-xl border border-[#E5EAF0] bg-white font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+              >
+                {MODE_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {(search || dateFilter || modeFilter !== "ALL") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
-                  setDateFilter("");
-                  setModeFilter("ALL");
-                }}
-                className="px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-1 transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Clear</span>
-              </button>
+              <div className="sm:col-span-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setDateFilter("");
+                    setModeFilter("ALL");
+                  }}
+                  title="Clear filters"
+                  className="w-full sm:w-10 h-10 px-3 sm:px-0 text-xs font-semibold text-slate-600 hover:text-[#14263D] bg-[#F5F7FA] hover:bg-slate-200 border border-[#E5EAF0] rounded-xl flex items-center justify-center gap-1 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">Clear Filters</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Unified Register Table (Desktop) + Cards (Mobile) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-bold text-slate-800">
+      {/* Unified Register Table (Desktop/Tablet) + Cards (Mobile) */}
+      <div className="bg-white rounded-[16px] border border-[#E5EAF0] shadow-2xs overflow-hidden">
+        <div className="px-4 sm:px-6 py-3.5 border-b border-[#E5EAF0] bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-[#14263D]">
             Showing {visibleRows.length} transaction{visibleRows.length === 1 ? "" : "s"}
             {dateFilter ? ` on ${formatDate(dateFilter)}` : ""}
           </span>
-          <div className="flex items-center gap-3 text-[11px] font-semibold">
-            <Link href="/payments" className="text-emerald-700 hover:underline flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold">
+            <Link href="/payments" className="text-[#059669] hover:underline flex items-center gap-1">
               <span>All Customer Receipts</span>
               <ExternalLink className="w-3 h-3" />
             </Link>
-            <Link href="/supplier-payments" className="text-rose-700 hover:underline flex items-center gap-1">
+            <Link href="/supplier-payments" className="text-[#DC264B] hover:underline flex items-center gap-1">
               <span>All Supplier Vouchers</span>
               <ExternalLink className="w-3 h-3" />
             </Link>
           </div>
         </div>
 
-        {/* Mobile Card View */}
-        <div className="md:hidden divide-y divide-slate-100">
+        {/* Mobile Card View (< 768px) */}
+        <div className="md:hidden divide-y divide-[#E5EAF0]">
           {visibleRows.length === 0 ? (
             <div className="py-10 px-4 text-center text-xs text-slate-400">
               No payment transactions match your current filters.
@@ -786,15 +801,15 @@ export default function PaymentGatewayPage() {
             visibleRows.map((row) => {
               const isRec = row.flow === "received";
               return (
-                <div key={row.id} className="p-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
+                <div key={row.id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                          className={`inline-flex h-5 items-center gap-1 px-2 rounded-full text-[10px] font-extrabold uppercase ${
                             isRec
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-rose-100 text-rose-800"
+                              ? "bg-emerald-100 text-[#059669]"
+                              : "bg-rose-100 text-[#DC264B]"
                           }`}
                         >
                           {isRec ? (
@@ -804,34 +819,43 @@ export default function PaymentGatewayPage() {
                           )}
                           <span>{isRec ? "Received" : "Paid"}</span>
                         </span>
-                        <span className="font-mono font-bold text-xs text-slate-900">
+                        <span className="font-mono font-bold text-xs text-[#14263D]">
                           {row.voucherNo}
                         </span>
                       </div>
-                      <div className="font-bold text-slate-900 text-xs mt-1 truncate">
+                      <div className="font-bold text-[#14263D] text-xs mt-1.5 truncate">
                         {row.partyName}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-500 mt-0.5">
                         {row.dateYMD ? formatDate(row.dateYMD) : "—"} · {row.partyTypeLabel} · {row.modeSummary}
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
                       <div
-                        className={`text-sm font-black ${
-                          isRec ? "text-emerald-700" : "text-rose-700"
+                        className={`text-sm font-black tabular-nums ${
+                          isRec ? "text-[#059669]" : "text-[#DC264B]"
                         }`}
                       >
                         {isRec ? "+" : "-"}
                         {formatCurrency(row.amount)}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {formatAllocationLabel(row.allocationStatus)}
+                      <div className="mt-1 flex items-center justify-end gap-1.5">
+                        <span className="text-[10px] text-slate-500 font-semibold">
+                          {formatAllocationLabel(row.allocationStatus)}
+                        </span>
+                        <Link
+                          href={row.manageHref}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-[#14263D] text-[10px] font-bold"
+                        >
+                          <span>Details</span>
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </Link>
                       </div>
                     </div>
                   </div>
                   {(row.reference || row.notes) && (
-                    <div className="text-[11px] text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-lg">
+                    <div className="text-[11px] text-slate-500 bg-[#F5F7FA] px-3 py-1.5 rounded-lg break-words">
                       {row.reference ? `Ref: ${row.reference}` : ""}
                       {row.reference && row.notes ? " · " : ""}
                       {row.notes}
@@ -843,25 +867,25 @@ export default function PaymentGatewayPage() {
           )}
         </div>
 
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 text-slate-500 text-[11px] font-bold uppercase border-b border-slate-200">
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Flow</th>
-                <th className="py-3 px-4">Receipt / Voucher #</th>
-                <th className="py-3 px-4">Party Name</th>
-                <th className="py-3 px-4">Mode &amp; Reference</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Amount</th>
-                <th className="py-3 px-4 text-center">Manage</th>
+        {/* Tablet & Desktop Table View (>= 768px) with contained horizontal scroll & sticky header */}
+        <div className="hidden md:block overflow-x-auto max-h-[640px]">
+          <table className="w-full min-w-[920px] text-left text-xs border-collapse">
+            <thead className="sticky top-0 z-10 bg-slate-50 border-b border-[#E5EAF0]">
+              <tr className="text-slate-500 text-[11px] font-bold uppercase tracking-wide">
+                <th className="py-3.5 px-4 min-w-[108px]">Date</th>
+                <th className="py-3.5 px-4 min-w-[112px]">Flow</th>
+                <th className="py-3.5 px-4 min-w-[140px]">Receipt / Voucher #</th>
+                <th className="py-3.5 px-4 min-w-[180px]">Party Name</th>
+                <th className="py-3.5 px-4 min-w-[175px]">Mode &amp; Reference</th>
+                <th className="py-3.5 px-4 min-w-[115px]">Status</th>
+                <th className="py-3.5 px-4 min-w-[130px] text-right">Amount</th>
+                <th className="py-3.5 px-4 min-w-[96px] text-center">Manage</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-[#E5EAF0] text-slate-700">
               {visibleRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-slate-400 font-medium">
+                  <td colSpan={8} className="py-12 text-center text-slate-400 font-medium">
                     No payment transactions match your current filters.
                   </td>
                 </tr>
@@ -870,15 +894,15 @@ export default function PaymentGatewayPage() {
                   const isRec = row.flow === "received";
                   return (
                     <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
+                      <td className="py-3.5 px-4 font-mono text-slate-600 whitespace-nowrap">
                         {row.dateYMD ? formatDate(row.dateYMD) : "—"}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                          className={`inline-flex h-6 items-center gap-1 px-2.5 rounded-full text-[10px] font-extrabold uppercase ${
                             isRec
-                              ? "bg-emerald-100 text-emerald-800"
-                              : "bg-rose-100 text-rose-800"
+                              ? "bg-emerald-100 text-[#059669]"
+                              : "bg-rose-100 text-[#DC264B]"
                           }`}
                         >
                           {isRec ? (
@@ -890,19 +914,19 @@ export default function PaymentGatewayPage() {
                         </span>
                       </td>
                       <td
-                        className={`py-3 px-4 font-mono font-bold whitespace-nowrap ${
-                          isRec ? "text-emerald-700" : "text-rose-700"
+                        className={`py-3.5 px-4 font-mono font-bold whitespace-nowrap ${
+                          isRec ? "text-[#059669]" : "text-[#DC264B]"
                         }`}
                       >
                         {row.voucherNo}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900">{row.partyName}</div>
+                      <td className="py-3.5 px-4">
+                        <div className="font-bold text-[#14263D]">{row.partyName}</div>
                         <div className="text-[10px] text-slate-400 uppercase font-semibold">
                           {row.partyTypeLabel}
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-3.5 px-4">
                         <div className="font-semibold text-slate-800">{row.modeSummary}</div>
                         {(row.reference || row.notes) && (
                           <div className="text-[11px] text-slate-500 max-w-xs truncate" title={`${row.reference} ${row.notes}`}>
@@ -912,11 +936,11 @@ export default function PaymentGatewayPage() {
                           </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          className={`inline-flex h-6 items-center px-2.5 rounded-md text-[10px] font-bold ${
                             row.allocationStatus === "fully_allocated"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              ? "bg-emerald-50 text-[#059669] border border-emerald-200"
                               : row.allocationStatus === "pending_confirmation"
                               ? "bg-amber-50 text-amber-800 border border-amber-200"
                               : "bg-slate-100 text-slate-600"
@@ -926,17 +950,17 @@ export default function PaymentGatewayPage() {
                         </span>
                       </td>
                       <td
-                        className={`py-3 px-4 text-right font-mono font-black whitespace-nowrap ${
-                          isRec ? "text-emerald-700" : "text-rose-700"
+                        className={`py-3.5 px-4 text-right font-mono font-black tabular-nums whitespace-nowrap ${
+                          isRec ? "text-[#059669]" : "text-[#DC264B]"
                         }`}
                       >
                         {isRec ? "+" : "-"}
                         {formatCurrency(row.amount)}
                       </td>
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <Link
                           href={row.manageHref}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors"
+                          className="inline-flex h-7 items-center gap-1 px-2.5 rounded-lg bg-[#F5F7FA] hover:bg-slate-200 border border-[#E5EAF0] text-[#14263D] text-[11px] font-bold transition-colors"
                         >
                           <span>Details</span>
                           <ExternalLink className="w-3 h-3" />
