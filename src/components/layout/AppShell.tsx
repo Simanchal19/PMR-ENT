@@ -90,7 +90,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#14263D] flex flex-row antialiased w-full overflow-x-hidden">
+    <div className="min-h-screen bg-[#F5F7FA] text-[#14263D] flex flex-row antialiased w-full overflow-x-clip">
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         <Header />
@@ -137,7 +137,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         )}
-        <main className="flex-1 p-4 sm:p-6 lg:px-8 lg:py-7 xl:px-10 xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-hidden">
+        <main className="flex-1 p-4 sm:p-6 lg:px-8 lg:py-7 xl:px-10 xl:py-8 max-w-[1920px] w-full mx-auto overflow-x-clip">
           {!isInitialSyncReady ? (
             <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-slate-500">
               <Loader2 className="w-7 h-7 animate-spin text-blue-600" />
