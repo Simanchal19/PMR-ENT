@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Calendar,
   ChevronDown,
   Contact2,
   CreditCard,
@@ -11,19 +10,33 @@ import {
   X,
 } from "lucide-react";
 import { getTodayYMD } from "@/lib/dateUtils";
+import { BILL_CATEGORIES } from "@/lib/utils";
 import { Influencer, InfluencerSegment } from "@/lib/types";
+
+const SEGMENT_DISPLAY_NAME: Record<string, string> = {
+  mix: "Mix & Miscellaneous",
+  cement: "Cement",
+  rod: "Rod / Steel",
+  daily: "Electrical / Daily",
+  plumbing: "Plumbing",
+  hardware: "Hardware",
+  paints: "Putty & Paints",
+  machinery: "Motor & Machinery",
+  ceramic: "CP & Ceramic Items",
+};
 
 export const INFLUENCER_SEGMENT_OPTIONS: {
   num: number;
   value: InfluencerSegment;
   label: string;
-}[] = [
-  { num: 1, value: "Cement & Rod", label: "1. Cement & Rod" },
-  { num: 2, value: "Electrical & Plumbing", label: "2. Electrical & Plumbing" },
-  { num: 3, value: "Painter", label: "3. Painter" },
-  { num: 4, value: "Hardware & Carpenter", label: "4. Hardware & Carpenter" },
-  { num: 5, value: "Mix & Miscellaneous", label: "5. Mix & Miscellaneous" },
-];
+}[] = BILL_CATEGORIES.map((cat, idx) => {
+  const name = SEGMENT_DISPLAY_NAME[cat.id] || cat.label;
+  return {
+    num: idx + 1,
+    value: name,
+    label: `${idx + 1}. ${name}`,
+  };
+});
 
 export interface RegisterInfluencerPayload {
   organization: "shrisahusons";
@@ -314,21 +327,18 @@ export default function RegisterInfluencerModal({
                 <label htmlFor="inf-reg-date" className={labelBase}>
                   Registration Date <span className="text-rose-500">*</span>
                 </label>
-                <div className="relative">
-                  <input
-                    id="inf-reg-date"
-                    type="date"
-                    required
-                    value={registrationDate}
-                    onChange={(e) => {
-                      setRegistrationDate(e.target.value);
-                      clearError("registrationDate");
-                    }}
-                    aria-invalid={Boolean(errors.registrationDate)}
-                    className={`${inputBase} pr-9 ${errors.registrationDate ? inputError : ""}`}
-                  />
-                  <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
+                <input
+                  id="inf-reg-date"
+                  type="date"
+                  required
+                  value={registrationDate}
+                  onChange={(e) => {
+                    setRegistrationDate(e.target.value);
+                    clearError("registrationDate");
+                  }}
+                  aria-invalid={Boolean(errors.registrationDate)}
+                  className={`${inputBase} ${errors.registrationDate ? inputError : ""}`}
+                />
                 {errors.registrationDate && (
                   <p className="text-[11px] font-medium text-rose-600 mt-1">
                     {errors.registrationDate}
@@ -500,16 +510,13 @@ export default function RegisterInfluencerModal({
                   <label htmlFor="inf-aadhaar-dob" className={labelBase}>
                     DOB
                   </label>
-                  <div className="relative">
-                    <input
-                      id="inf-aadhaar-dob"
-                      type="date"
-                      value={aadhaarDob}
-                      onChange={(e) => setAadhaarDob(e.target.value)}
-                      className={`${inputBase} pr-9`}
-                    />
-                    <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <input
+                    id="inf-aadhaar-dob"
+                    type="date"
+                    value={aadhaarDob}
+                    onChange={(e) => setAadhaarDob(e.target.value)}
+                    className={inputBase}
+                  />
                 </div>
 
                 <div>
@@ -578,16 +585,13 @@ export default function RegisterInfluencerModal({
                   <label htmlFor="inf-pan-dob" className={labelBase}>
                     DOB
                   </label>
-                  <div className="relative">
-                    <input
-                      id="inf-pan-dob"
-                      type="date"
-                      value={panDob}
-                      onChange={(e) => setPanDob(e.target.value)}
-                      className={`${inputBase} pr-9`}
-                    />
-                    <Calendar className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
+                  <input
+                    id="inf-pan-dob"
+                    type="date"
+                    value={panDob}
+                    onChange={(e) => setPanDob(e.target.value)}
+                    className={inputBase}
+                  />
                 </div>
 
                 <div>

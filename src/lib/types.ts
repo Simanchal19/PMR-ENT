@@ -577,12 +577,7 @@ export interface RewardSettings {
   updated_by?: string;
 }
 
-export type InfluencerSegment =
-  | 'Cement & Rod'
-  | 'Electrical & Plumbing'
-  | 'Painter'
-  | 'Hardware & Carpenter'
-  | 'Mix & Miscellaneous';
+export type InfluencerSegment = string;
 
 export interface Influencer {
   id: string;
