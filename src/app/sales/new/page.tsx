@@ -1632,11 +1632,11 @@ export default function CreateBillPage() {
             </div>
 
             {/* Billing Header Card: 12-col CSS Grid (Bill Date col-span-2 | Customer col-span-6 | Influencer col-span-4) */}
-            <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-2xs p-4 sm:p-6 space-y-3.5">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-2xs p-4 sm:px-5 sm:py-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
                 {/* Column 1: Bill Date */}
                 <div className="lg:col-span-2 min-w-0 space-y-1.5">
-                  <div className="min-h-[28px] flex items-center whitespace-nowrap">
+                  <div className="min-h-[26px] flex items-center whitespace-nowrap">
                     <label htmlFor="bill-date-input" className="block text-xs font-bold text-slate-700 truncate">
                       Bill Date <span className="text-rose-500">*</span>
                     </label>
@@ -1650,12 +1650,11 @@ export default function CreateBillPage() {
                     onChange={(e) => setBillDate(e.target.value)}
                     className="w-full h-10 px-2.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
-                  <p className="text-[11px] text-slate-400 leading-tight">Defaulted to today ({billDate})</p>
                 </div>
 
                 {/* Column 2: Customer / Party Name */}
                 <div className="lg:col-span-6 min-w-0 space-y-1.5 relative" ref={dropdownRef}>
-                  <div className="min-h-[28px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:whitespace-nowrap">
+                  <div className="min-h-[26px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:whitespace-nowrap">
                     <label className="block text-xs font-bold text-slate-700 truncate">
                       Customer / Party Name <span className="text-rose-500">*</span>
                     </label>
@@ -1816,8 +1815,11 @@ export default function CreateBillPage() {
 
                 {/* Column 3: Influencer / Recommended By */}
                 <div className="lg:col-span-4 min-w-0 space-y-1.5 relative" ref={influencerDropdownRef}>
-                  <div className="min-h-[28px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:whitespace-nowrap">
-                    <label className="block text-xs font-bold text-slate-700 truncate">
+                  <div className="min-h-[26px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:whitespace-nowrap">
+                    <label
+                      className="block text-[11px] xl:text-xs font-bold text-slate-700 truncate"
+                      title="Influencer / Recommended By"
+                    >
                       Influencer / Recommended By
                     </label>
                     <button
@@ -1827,7 +1829,7 @@ export default function CreateBillPage() {
                         setShowRegisterInfluencerModal(true);
                       }}
                       data-testid="billing-register-influencer-btn"
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-xs font-bold whitespace-nowrap transition-colors"
+                      className="shrink-0 inline-flex items-center gap-1 px-2 xl:px-2.5 py-1 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] xl:text-xs font-bold whitespace-nowrap transition-colors"
                     >
                       <Plus className="w-3 h-3 shrink-0" />
                       <span>Register Influencer</span>
@@ -1947,7 +1949,7 @@ export default function CreateBillPage() {
               {selectedInfluencer && (
                 <div
                   data-testid="linked-influencer-banner"
-                  className="w-full rounded-xl bg-[#F4F7FB] border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-700"
+                  className="mt-3 w-full rounded-xl bg-[#F4F7FB] border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-700"
                 >
                   <Info className="w-4 h-4 text-slate-600 shrink-0" />
                   <p className="leading-snug lg:truncate">
