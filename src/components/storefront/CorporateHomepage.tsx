@@ -495,21 +495,21 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
           <div className="lg:col-span-5 xl:col-span-4 flex justify-center lg:justify-end">
             <aside
               aria-label="Principal Proprietor Profile"
-              className="w-full max-w-[300px] sm:max-w-[345px] lg:max-w-[325px] xl:max-w-[350px] rounded-[22px] p-[3px] shadow-[0_26px_64px_rgba(0,0,0,0.72)] transition-transform duration-300 hover:-translate-y-0.5"
+              className="w-full max-w-[285px] sm:max-w-[310px] lg:max-w-[285px] xl:max-w-[305px] rounded-[20px] p-[3px] shadow-[0_26px_64px_rgba(0,0,0,0.72)] transition-transform duration-300 hover:-translate-y-0.5"
               style={{
                 background:
                   "linear-gradient(155deg, #FCE79C 0%, #C6952D 45%, #8D6517 75%, #E7C35F 100%)",
               }}
             >
-              <div className="rounded-[19px] bg-gradient-to-b from-[#FAF5E9] via-[#F5EEDB] to-[#EDE2C9] p-3 sm:p-4 border border-[#8E6718]/30 flex flex-col items-center text-center">
-                {/* Portrait Frame (1:1 square so portrait + quotes display completely without clipping) */}
-                <div className="w-full max-w-[248px] sm:max-w-[280px] lg:max-w-[252px] xl:max-w-[278px] aspect-square rounded-2xl overflow-hidden bg-gradient-to-b from-[#E8DFCB] to-[#D9CCB2] border border-[#C6A14A]/45 shadow-inner flex items-center justify-center relative">
+              <div className="rounded-[17px] overflow-hidden bg-gradient-to-b from-[#FAF5E9] via-[#F5EEDB] to-[#EDE2C9] border border-[#8E6718]/30 flex flex-col items-center text-center">
+                {/* Portrait Frame (flush edge-to-edge inside gold border with zero extra padding) */}
+                <div className="w-full aspect-square overflow-hidden bg-[#FAF5E9] flex items-center justify-center relative">
                   {config.proprietorPhotoUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={config.proprietorPhotoUrl}
                       alt={config.proprietorName || config.proprietorTitle}
-                      className="w-full h-full object-contain bg-[#FAF5E9]"
+                      className="w-full h-full object-cover"
                     />
                   ) : (
                     <div className="flex flex-col items-center justify-center text-[#7A6642]/75 px-4">
@@ -523,29 +523,27 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                   )}
                 </div>
 
-                {/* Principal Proprietor Gold Ribbon */}
-                <div className="w-[92%] -mt-3 relative z-10">
-                  <div
-                    className="py-1.5 px-4 rounded-sm shadow-md border border-[#F7E39C]/60"
-                    style={{
-                      background:
-                        "linear-gradient(90deg, #B68420 0%, #DFB953 28%, #EDD074 50%, #DFB953 72%, #B68420 100%)",
-                    }}
+                {/* Principal Proprietor Gold Ribbon (full width, flush beneath portrait) */}
+                <div
+                  className="w-full py-1.5 px-3 border-y border-[#8E6718]/35 shadow-sm"
+                  style={{
+                    background:
+                      "linear-gradient(90deg, #B68420 0%, #DFB953 28%, #EDD074 50%, #DFB953 72%, #B68420 100%)",
+                  }}
+                >
+                  <span
+                    className="text-xs sm:text-sm font-bold text-[#141A24] tracking-wide block"
+                    style={{ fontFamily: "var(--font-playfair), serif" }}
                   >
-                    <span
-                      className="text-xs sm:text-sm font-bold text-[#141A24] tracking-wide block"
-                      style={{ fontFamily: "var(--font-playfair), serif" }}
-                    >
-                      {config.proprietorTitle}
-                    </span>
-                  </div>
+                    {config.proprietorTitle}
+                  </span>
                 </div>
 
                 {/* Proprietor Name (only displayed when entered by owner) & Credentials */}
-                <div className="w-full pt-3 pb-1 px-2 space-y-1.5">
+                <div className="w-full py-2.5 px-3 space-y-1">
                   {config.proprietorName && (
                     <div
-                      className="text-base sm:text-xl font-bold text-[#111827] tracking-tight leading-snug"
+                      className="text-base sm:text-lg font-bold text-[#111827] tracking-tight leading-snug"
                       style={{ fontFamily: "var(--font-playfair), serif" }}
                     >
                       {config.proprietorName}
@@ -564,7 +562,7 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                   <div className="w-4/5 mx-auto h-[1.5px] bg-gradient-to-r from-transparent via-[#C6952D] to-transparent" />
 
                   <div
-                    className="text-sm sm:text-base xl:text-[17px] font-bold text-[#141A24] tracking-[0.04em]"
+                    className="text-sm sm:text-base font-bold text-[#141A24] tracking-[0.04em]"
                     style={{ fontFamily: "var(--font-playfair), serif" }}
                   >
                     {config.proprietorCredentials}
