@@ -1631,13 +1631,13 @@ export default function CreateBillPage() {
               </div>
             </div>
 
-            {/* Billing Header Card: Bill Date (left) | Customer / Party Name (center) | Influencer / Recommended By (right) */}
+            {/* Billing Header Card: 12-col CSS Grid (Bill Date col-span-2 | Customer col-span-6 | Influencer col-span-4) */}
             <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-2xs p-4 sm:p-6 space-y-3.5">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-4 items-start">
-                {/* Column 1: Bill Date (compact ~200px on desktop) */}
-                <div className="space-y-1.5 w-full">
-                  <div className="min-h-[26px] flex items-center">
-                    <label htmlFor="bill-date-input" className="block text-xs font-bold text-slate-700">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* Column 1: Bill Date */}
+                <div className="lg:col-span-2 min-w-0 space-y-1.5">
+                  <div className="min-h-[28px] flex items-center whitespace-nowrap">
+                    <label htmlFor="bill-date-input" className="block text-xs font-bold text-slate-700 truncate">
                       Bill Date <span className="text-rose-500">*</span>
                     </label>
                   </div>
@@ -1648,34 +1648,34 @@ export default function CreateBillPage() {
                     max={getTodayDateString()}
                     value={billDate}
                     onChange={(e) => setBillDate(e.target.value)}
-                    className="w-full h-10 px-3 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    className="w-full h-10 px-2.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                   />
-                  <p className="text-[11px] text-slate-400">Defaulted to today ({billDate})</p>
+                  <p className="text-[11px] text-slate-400 leading-tight">Defaulted to today ({billDate})</p>
                 </div>
 
-                {/* Column 2: Customer / Party Name (wider flex column) */}
-                <div className="min-w-0 space-y-1.5 relative" ref={dropdownRef}>
-                  <div className="min-h-[26px] flex flex-wrap items-center justify-between gap-1.5">
-                    <label className="block text-xs font-bold text-slate-700">
+                {/* Column 2: Customer / Party Name */}
+                <div className="lg:col-span-6 min-w-0 space-y-1.5 relative" ref={dropdownRef}>
+                  <div className="min-h-[28px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:whitespace-nowrap">
+                    <label className="block text-xs font-bold text-slate-700 truncate">
                       Customer / Party Name <span className="text-rose-500">*</span>
                     </label>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={handleSelectUnknownCustomer}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold whitespace-nowrap transition-colors"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold whitespace-nowrap transition-colors"
                         title="Select Walk-in / Cash Counter Retail Party"
                       >
-                        <Zap className="w-3 h-3 text-amber-500" />
+                        <Zap className="w-3 h-3 text-amber-500 shrink-0" />
                         <span>Retail (UNKNOWN)</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOpenAddCustomerModal(customerSearch)}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold whitespace-nowrap transition-colors"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-xs font-bold whitespace-nowrap transition-colors"
                         title="Add a new customer with mobile, address & opening balance"
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3 h-3 shrink-0" />
                         <span>New Party</span>
                       </button>
                     </div>
@@ -1815,9 +1815,9 @@ export default function CreateBillPage() {
                 </div>
 
                 {/* Column 3: Influencer / Recommended By */}
-                <div className="min-w-0 space-y-1.5 relative" ref={influencerDropdownRef}>
-                  <div className="min-h-[26px] flex flex-wrap items-center justify-between gap-1.5">
-                    <label className="block text-xs font-bold text-slate-700">
+                <div className="lg:col-span-4 min-w-0 space-y-1.5 relative" ref={influencerDropdownRef}>
+                  <div className="min-h-[28px] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:whitespace-nowrap">
+                    <label className="block text-xs font-bold text-slate-700 truncate">
                       Influencer / Recommended By
                     </label>
                     <button
@@ -1827,9 +1827,9 @@ export default function CreateBillPage() {
                         setShowRegisterInfluencerModal(true);
                       }}
                       data-testid="billing-register-influencer-btn"
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-xs font-bold whitespace-nowrap transition-colors"
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-3 h-3 shrink-0" />
                       <span>Register Influencer</span>
                     </button>
                   </div>
