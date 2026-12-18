@@ -46,7 +46,7 @@ import {
   SupplierPayment,
   UpiProviderOption,
 } from "@/lib/types";
-import { formatCurrency, formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate, getDocumentSequenceKey } from "@/lib/utils";
 import {
   getTodayYMD,
   normalizeToYMD,
@@ -278,6 +278,8 @@ export default function PaymentGatewayPage() {
     rows.sort((a, b) => {
       const d = (b.dateYMD || "").localeCompare(a.dateYMD || "");
       if (d !== 0) return d;
+      const seqCmp = getDocumentSequenceKey(b.voucherNo) - getDocumentSequenceKey(a.voucherNo);
+      if (seqCmp !== 0) return seqCmp;
       return (b.createdAt || "").localeCompare(a.createdAt || "");
     });
 

@@ -206,3 +206,27 @@ export function generateBillNumber(
   }
   return candidate;
 }
+
+/**
+ * Extract numeric sequence key for sorting receipts/bills/vouchers cleanly (e.g. PR-013-2026 -> 2026000013, CM004 -> 4).
+ */
+export function getDocumentSequenceKey(docNo?: string): number {
+  const raw = (docNo || "").trim();
+  if (!raw) return 0;
+
+  const prMatch = raw.match(/^PR-(\d+)-(\d{4})$/i);
+  if (prMatch) {
+    return parseInt(prMatch[2], 10) * 1_000_000 + parseInt(prMatch[1], 10);
+  }
+
+  const yearSeqMatch = raw.match(/^(?:RCP|SPAY)-(\d{4})-(\d+)$/i);
+  if (yearSeqMatch) {
+    return parseInt(yearSeqMatch[1], 10) * 1_000_000 + parseInt(yearSeqMatch[2], 10);
+  }
+
+  const trailingDigits = raw.match(/(\d+)$/);
+  if (trailingDigits) {
+    return parseInt(trailingDigits[1], 10) || 0;
+  }
+  return 0;
+}

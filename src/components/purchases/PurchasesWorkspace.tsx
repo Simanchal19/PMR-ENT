@@ -51,7 +51,7 @@ import {
   BusinessProfile,
   UserRole,
 } from "@/lib/types";
-import { formatCurrency, formatDate, getTodayDateString, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { formatCurrency, formatDate, getTodayDateString, BILL_CATEGORIES, getCategoryConfig, getDocumentSequenceKey } from "@/lib/utils";
 import { validateTransactionDate } from "@/lib/dateUtils";
 import { getClientSession } from "@/lib/auth";
 import { exportElementToPdf } from "@/lib/pdfExport";
@@ -293,6 +293,15 @@ export default function PurchasesWorkspace({
         (b.supplier_invoice_number || "").toLowerCase().includes(q) ||
         b.supplier_name.toLowerCase().includes(q);
       return matchesCat && matchesSearch;
+    }).sort((a, b) => {
+      const dCmp = (b.purchase_date || b.created_at || "").localeCompare(
+        a.purchase_date || a.created_at || ""
+      );
+      if (dCmp !== 0) return dCmp;
+      const seqCmp =
+        getDocumentSequenceKey(b.purchase_number) - getDocumentSequenceKey(a.purchase_number);
+      if (seqCmp !== 0) return seqCmp;
+      return (b.created_at || "").localeCompare(a.created_at || "");
     });
   }, [purchaseBills, categoryFilter, search]);
 
@@ -348,6 +357,15 @@ export default function PurchasesWorkspace({
         );
 
       return matchesMode && matchesSearch;
+    }).sort((a, b) => {
+      const dCmp = (b.payment_date || b.created_at || "").localeCompare(
+        a.payment_date || a.created_at || ""
+      );
+      if (dCmp !== 0) return dCmp;
+      const seqCmp =
+        getDocumentSequenceKey(b.voucher_number) - getDocumentSequenceKey(a.voucher_number);
+      if (seqCmp !== 0) return seqCmp;
+      return (b.created_at || "").localeCompare(a.created_at || "");
     });
   }, [supplierPayments, search, paymentFilter]);
 

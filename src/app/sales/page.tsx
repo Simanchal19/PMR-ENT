@@ -5,7 +5,7 @@ import Link from "next/link";
 import { getBills, getPayments, getReturns, getBillSettlementInfo, getBusinessProfile, deleteBill } from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
 import { Bill, BillCategory, BusinessProfile, Payment, SalesReturn } from "@/lib/types";
-import { formatCurrency, formatDate, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { formatCurrency, formatDate, BILL_CATEGORIES, getCategoryConfig, getDocumentSequenceKey } from "@/lib/utils";
 import { Search, PlusCircle, Printer, Eye, Edit2, Trash2, AlertTriangle, X, Receipt } from "lucide-react";
 
 export default function SalesPage() {
@@ -101,6 +101,9 @@ export default function SalesPage() {
       if (dCmp !== 0) return dCmp;
       const cCmp = (b.created_at || "").localeCompare(a.created_at || "");
       if (cCmp !== 0) return cCmp;
+      const seqCmp =
+        getDocumentSequenceKey(b.bill_number) - getDocumentSequenceKey(a.bill_number);
+      if (seqCmp !== 0) return seqCmp;
       return b.bill_number.localeCompare(a.bill_number);
     });
 

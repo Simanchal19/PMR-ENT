@@ -28,7 +28,7 @@ import {
   ChequeStatus,
   PaymentEntryStatus,
 } from "@/lib/types";
-import { formatCurrency, formatDate, getTodayDateString } from "@/lib/utils";
+import { formatCurrency, formatDate, getTodayDateString, getDocumentSequenceKey } from "@/lib/utils";
 import { getClientSession } from "@/lib/auth";
 import { 
   Search, 
@@ -460,6 +460,15 @@ export default function PaymentsPage() {
           (e.transaction_reference || "").toLowerCase().includes(q)
       );
     return matchesMode && matchesSearch;
+  }).sort((a, b) => {
+    const dCmp = (b.payment_date || b.created_at || "").localeCompare(
+      a.payment_date || a.created_at || ""
+    );
+    if (dCmp !== 0) return dCmp;
+    const seqCmp =
+      getDocumentSequenceKey(b.receipt_number) - getDocumentSequenceKey(a.receipt_number);
+    if (seqCmp !== 0) return seqCmp;
+    return (b.created_at || "").localeCompare(a.created_at || "");
   });
 
   const totalConfirmedCollected = filtered.reduce((acc, p) => acc + getPaymentConfirmedAmount(p), 0);
