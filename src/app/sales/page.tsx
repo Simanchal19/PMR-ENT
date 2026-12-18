@@ -86,12 +86,23 @@ export default function SalesPage() {
     return map;
   }, [bills, payments, returns]);
 
-  const filtered = bills.filter(b => {
-    const matchesCat = categoryFilter === "all" || b.bill_category === categoryFilter;
-    const matchesSearch = b.bill_number.toLowerCase().includes(search.toLowerCase()) ||
-      b.customer_name.toLowerCase().includes(search.toLowerCase());
-    return matchesCat && matchesSearch;
-  });
+  const filtered = bills
+    .filter((b) => {
+      const matchesCat = categoryFilter === "all" || b.bill_category === categoryFilter;
+      const matchesSearch =
+        b.bill_number.toLowerCase().includes(search.toLowerCase()) ||
+        b.customer_name.toLowerCase().includes(search.toLowerCase());
+      return matchesCat && matchesSearch;
+    })
+    .sort((a, b) => {
+      const dCmp = (b.bill_date || b.created_at || "").localeCompare(
+        a.bill_date || a.created_at || ""
+      );
+      if (dCmp !== 0) return dCmp;
+      const cCmp = (b.created_at || "").localeCompare(a.created_at || "");
+      if (cCmp !== 0) return cCmp;
+      return b.bill_number.localeCompare(a.bill_number);
+    });
 
   const handlePrintInvoice = () => {
     document.body.classList.add("printing-invoice");

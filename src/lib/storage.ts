@@ -234,10 +234,135 @@ export function createCustomer(data: {
   return newCust;
 }
 
+function normalizeCementBills(list: Bill[]): {
+  normalized: Bill[];
+  changed: boolean;
+  renames: Map<string, { oldNo: string; newNo: string }>;
+} {
+  const renames = new Map<string, { oldNo: string; newNo: string }>();
+  const cementBills = list.filter(
+    (b) => b.bill_category === "cement" && b.status !== "voided"
+  );
+  if (cementBills.length === 0) {
+    return { normalized: list, changed: false, renames };
+  }
+
+  const hasLegacyPrefix = cementBills.some((b) =>
+    /^CE\d+$/i.test((b.bill_number || "").trim())
+  );
+  const existingSet = new Set(
+    cementBills.map((b) => (b.bill_number || "").trim().toUpperCase())
+  );
+  const isContiguousFromCM001 = cementBills.every((_, idx) =>
+    existingSet.has(`CM${String(idx + 1).padStart(3, "0")}`)
+  );
+
+  if (!hasLegacyPrefix && isContiguousFromCM001) {
+    return { normalized: list, changed: false, renames };
+  }
+
+  // Re-sequence chronologically ascending starting from CM001
+  const sortedCement = [...cementBills].sort((a, b) => {
+    const dCmp = (a.bill_date || a.created_at || "").localeCompare(
+      b.bill_date || b.created_at || ""
+    );
+    if (dCmp !== 0) return dCmp;
+    const cCmp = (a.created_at || "").localeCompare(b.created_at || "");
+    if (cCmp !== 0) return cCmp;
+    return a.id.localeCompare(b.id);
+  });
+
+  const targetNoById = new Map<string, string>();
+  sortedCement.forEach((b, idx) => {
+    const nextNo = `CM${String(idx + 1).padStart(3, "0")}`;
+    targetNoById.set(b.id, nextNo);
+    if ((b.bill_number || "").trim() !== nextNo) {
+      renames.set(b.id, { oldNo: b.bill_number, newNo: nextNo });
+    }
+  });
+
+  if (renames.size === 0) {
+    return { normalized: list, changed: false, renames };
+  }
+
+  const normalized = list.map((b) => {
+    const nextNo = targetNoById.get(b.id);
+    return nextNo && nextNo !== b.bill_number ? { ...b, bill_number: nextNo } : b;
+  });
+
+  return { normalized, changed: true, renames };
+}
+
+function syncRenamedBillReferences(
+  renames: Map<string, { oldNo: string; newNo: string }>
+): void {
+  if (renames.size === 0) return;
+
+  const paymentsList = readMemoryCollection<Payment>(STORAGE_KEYS.PAYMENTS, () => []);
+  if (paymentsList.length > 0) {
+    let payChanged = false;
+    const updatedPayments = paymentsList.map((p) => {
+      if (!Array.isArray(p.allocations) || p.allocations.length === 0) return p;
+      let allocChanged = false;
+      const nextAllocs = p.allocations.map((a) => {
+        const rename = renames.get(a.bill_id);
+        if (rename && a.bill_number !== rename.newNo) {
+          allocChanged = true;
+          return { ...a, bill_number: rename.newNo };
+        }
+        return a;
+      });
+      if (allocChanged) {
+        payChanged = true;
+        return { ...p, allocations: nextAllocs };
+      }
+      return p;
+    });
+    if (payChanged) {
+      savePayments(updatedPayments);
+    }
+  }
+
+  const returnsList = readMemoryCollection<SalesReturn>(STORAGE_KEYS.RETURNS, () => []);
+  if (returnsList.length > 0) {
+    let retChanged = false;
+    const updatedReturns = returnsList.map((r) => {
+      if (!r.original_bill_id) return r;
+      const rename = renames.get(r.original_bill_id);
+      if (rename && r.original_bill_number !== rename.newNo) {
+        retChanged = true;
+        return { ...r, original_bill_number: rename.newNo };
+      }
+      return r;
+    });
+    if (retChanged) {
+      saveReturns(updatedReturns);
+    }
+  }
+}
+
+let scheduledBillNormalization = false;
+
 export function getBills(): Bill[] {
-  return readMemoryCollection<Bill>(STORAGE_KEYS.BILLS, () => [
-    ...(seedData.bills as unknown as Bill[]),
-  ]);
+  const list = readMemoryCollection<Bill>(STORAGE_KEYS.BILLS, () =>
+    normalizeCementBills((seedData.bills as unknown as Bill[]) || []).normalized
+  );
+  const { normalized, changed, renames } = normalizeCementBills(list);
+  if (changed) {
+    writeMemoryCollectionSilent(STORAGE_KEYS.BILLS, normalized);
+    if (isClient() && !scheduledBillNormalization) {
+      scheduledBillNormalization = true;
+      setTimeout(() => {
+        scheduledBillNormalization = false;
+        const latest = readMemoryCollection<Bill>(STORAGE_KEYS.BILLS, () => []);
+        if (latest.length > 0) {
+          saveBills(normalizeCementBills(latest).normalized);
+        }
+        syncRenamedBillReferences(renames);
+      }, 0);
+    }
+  }
+  return normalized;
 }
 
 export function saveBills(bills: Bill[]) {
