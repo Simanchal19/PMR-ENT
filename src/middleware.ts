@@ -114,6 +114,16 @@ export async function middleware(request: NextRequest) {
     return redirectResponse;
   }
 
+  // Case 3: Authenticated user without Owner/Admin role visiting /admin -> redirect to dashboard
+  if (
+    isAuthenticated &&
+    (pathname === "/admin" || pathname.startsWith("/admin/")) &&
+    userRole !== "owner" &&
+    userRole !== "admin"
+  ) {
+    return applyPendingCookies(NextResponse.redirect(new URL("/dashboard", request.url)));
+  }
+
   return response;
 }
 

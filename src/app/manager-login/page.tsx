@@ -2,7 +2,7 @@ import LoginView from "@/components/auth/LoginView";
 import { Suspense } from "react";
 
 export const metadata = {
-  title: "Manager Login — THE PRAMOD MAHARAJ ENTERPRISES ERP",
+  title: "Manager Login — SHRI SAHU SONS",
   description: "Operations, sales, customers and collections login portal",
 };
 

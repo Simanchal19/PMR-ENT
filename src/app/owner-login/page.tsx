@@ -2,8 +2,8 @@ import LoginView from "@/components/auth/LoginView";
 import { Suspense } from "react";
 
 export const metadata = {
-  title: "Owner Login — THE PRAMOD MAHARAJ ENTERPRISES ERP",
-  description: "Executive control and financial management login portal",
+  title: "Owner Login — SHRI SAHU SONS",
+  description: "Executive control, website administration, and financial management login portal",
 };
 
 export default function OwnerLoginPage() {

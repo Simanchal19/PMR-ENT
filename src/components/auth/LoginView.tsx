@@ -2,34 +2,94 @@
 
 import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { 
-  Crown, 
-  BriefcaseBusiness, 
-  ShieldCheck, 
-  Lock, 
-  Mail, 
-  Eye, 
-  EyeOff, 
-  ArrowRight, 
-  AlertCircle, 
-  CheckCircle2, 
-  Loader2, 
+import {
+  Crown,
+  BriefcaseBusiness,
+  ShieldCheck,
+  Lock,
+  Mail,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
   KeyRound,
-  ArrowLeft
+  ArrowLeft,
+  Home,
 } from "lucide-react";
 import Link from "next/link";
 import { BusinessProfile, PortalRole } from "@/lib/types";
 import { getBusinessProfile } from "@/lib/storage";
-import { 
-  signInWithPortal, 
-  requestPasswordReset, 
-  PORTAL_METADATA, 
-  getClientSession
+import {
+  signInWithPortal,
+  requestPasswordReset,
+  PORTAL_METADATA,
+  getClientSession,
 } from "@/lib/auth";
 
 interface LoginViewProps {
   initialRole?: PortalRole | null;
 }
+
+function BrandLogoMark({ className = "w-14 h-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 86 44" className={`${className} shrink-0`} fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="loginLogoGold" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FBE69B" />
+          <stop offset="50%" stopColor="#D9AF43" />
+          <stop offset="100%" stopColor="#A9781B" />
+        </linearGradient>
+      </defs>
+      <path d="M62 11V18" stroke="url(#loginLogoGold)" strokeWidth="2.8" strokeLinecap="round" />
+      <path
+        d="M8 24L43 6L78 24"
+        stroke="url(#loginLogoGold)"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M14 22V39" stroke="url(#loginLogoGold)" strokeWidth="2.8" strokeLinecap="round" />
+      <rect x="36" y="18" width="5.5" height="5.5" rx="0.6" fill="url(#loginLogoGold)" />
+      <rect x="44" y="18" width="5.5" height="5.5" rx="0.6" fill="url(#loginLogoGold)" />
+      <rect x="36" y="25.5" width="5.5" height="5.5" rx="0.6" fill="url(#loginLogoGold)" />
+      <rect x="44" y="25.5" width="5.5" height="5.5" rx="0.6" fill="url(#loginLogoGold)" />
+    </svg>
+  );
+}
+
+const PORTAL_DISPLAY: Record<
+  PortalRole,
+  {
+    label: string;
+    subtitle: string;
+    accentPill: string;
+    buttonGrad: string;
+  }
+> = {
+  owner: {
+    label: "Owner Portal",
+    subtitle: "Executive oversight, website administration & financial control",
+    accentPill: "bg-[#D4AF37]/15 text-[#FCE79C] border-[#D4AF37]/40",
+    buttonGrad:
+      "from-[#E6C05A] via-[#D4AF37] to-[#B07E1E] text-[#081224] hover:brightness-105 shadow-[#D4AF37]/20",
+  },
+  manager: {
+    label: "Manager Portal",
+    subtitle: "Daily business operations, billing & customer accounts",
+    accentPill: "bg-emerald-500/15 text-emerald-300 border-emerald-400/35",
+    buttonGrad:
+      "from-emerald-500 to-teal-600 text-white hover:from-emerald-600 hover:to-teal-700 shadow-emerald-500/20",
+  },
+  admin: {
+    label: "Admin Portal",
+    subtitle: "System governance, users, audit logs & site management",
+    accentPill: "bg-amber-500/15 text-amber-200 border-amber-400/35",
+    buttonGrad:
+      "from-[#E6C05A] via-[#D4AF37] to-[#B07E1E] text-[#081224] hover:brightness-105 shadow-[#D4AF37]/20",
+  },
+};
 
 export default function LoginView({ initialRole = null }: LoginViewProps) {
   const router = useRouter();
@@ -52,19 +112,28 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
   const [resetLoading, setResetLoading] = useState(false);
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [resetError, setResetError] = useState<string | null>(null);
+
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
-    name: "THE PRAMOD MAHARAJ ENTERPRISES",
-    shortName: "TPM",
-    tagline: "ENTERPRISES ERP",
+    name: "SHRI SAHU SONS",
+    shortName: "SSS",
+    tagline: "Best in Class Building Materials Integration",
     gstin: "",
     phone: "",
     email: "",
     address: "",
   });
 
-  // If already authenticated with a valid session, redirect immediately
   useEffect(() => {
-    setBusinessProfile(getBusinessProfile());
+    const profile = getBusinessProfile();
+    setBusinessProfile({
+      ...profile,
+      name: profile.name || "SHRI SAHU SONS",
+      tagline:
+        profile.tagline === "Building Materials, Cement, Steel & Electricals ERP"
+          ? "Best in Class Building Materials Integration"
+          : profile.tagline || "Best in Class Building Materials Integration",
+    });
+
     const session = getClientSession();
     if (session && session.user?.role) {
       const redirect = session.user.role === "admin" ? "/settings" : "/dashboard";
@@ -72,7 +141,6 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
     }
   }, [router]);
 
-  // Sync initialRole if route changes
   useEffect(() => {
     if (initialRole) {
       setActivePortal(initialRole);
@@ -105,17 +173,14 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
 
       if (!res.success) {
         setErrorMsg(res.error || "Authentication failed. Please verify your credentials.");
-
         if (res.suggestedPortal) {
           setSuggestedPortal(res.suggestedPortal);
         }
-
         setIsLoading(false);
         return;
       }
 
       setSuccessMsg(`Welcome, ${res.user?.fullName}!`);
-
       const returnUrl = searchParams.get("from");
       const target = returnUrl || res.redirectTo || "/dashboard";
 
@@ -153,423 +218,319 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
     }
   };
 
+  const activeDisplay = PORTAL_DISPLAY[activePortal];
+
   return (
-    <div className="min-h-screen w-full bg-[#080E1A] text-slate-100 flex items-center justify-center p-3 sm:p-6 lg:p-12 relative overflow-x-hidden font-sans select-none py-8 sm:py-12">
-      
-      {/* Dynamic Ambient Background Lights */}
-      <div className="absolute top-1/4 -left-32 w-96 h-96 bg-blue-600/20 rounded-full blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-1/4 -right-32 w-96 h-96 bg-indigo-600/20 rounded-full blur-[140px] pointer-events-none" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[42rem] h-[42rem] bg-cyan-500/10 rounded-full blur-[160px] pointer-events-none" />
-
-      {/* Subtle Dot Grid */}
-      <div className="absolute inset-0 bg-[radial-gradient(rgba(255,255,255,0.05)_1px,transparent_1px)] [background-size:24px_24px] opacity-40 pointer-events-none" />
-
-      {/* ========================================================================= */}
-      {/* MAIN CONTAINER (Glass Frame on Desktop, Clean Frameless on Mobile)         */}
-      {/* ========================================================================= */}
-      <div className="w-full max-w-5xl rounded-3xl sm:rounded-[2.5rem] bg-transparent sm:bg-white/[0.03] sm:backdrop-blur-2xl border-0 sm:border border-white/10 shadow-none sm:shadow-[0_30px_90px_-20px_rgba(0,0,0,0.8)] p-0 sm:p-8 lg:p-12 flex flex-col lg:flex-row items-center justify-center lg:justify-between gap-8 lg:gap-14 relative z-10">
-        
-        {/* ===================================================================== */}
-        {/* LEFT / CENTER: MINIMALIST, HIGH-END SIGN-IN CARD                      */}
-        {/* ===================================================================== */}
-        <div className="w-full max-w-[420px] shrink-0 bg-white text-slate-900 rounded-3xl p-5 sm:p-8 lg:p-9 shadow-2xl border border-slate-100/90 relative z-20">
-          
-          {/* Back to Home Link */}
-          <div className="mb-4">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Home</span>
-            </Link>
-          </div>
-
-          {/* Brand Header */}
-          <div className="flex items-center gap-3 mb-5 sm:mb-6">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#14243A] to-blue-700 text-white font-black flex items-center justify-center text-sm shadow-md shadow-blue-900/20 shrink-0">
-              {businessProfile.shortName || "TPM"}
-            </div>
-            <div className="min-w-0">
-              <div className="font-extrabold text-sm sm:text-base tracking-tight text-slate-950 uppercase leading-none truncate">
-                {businessProfile.name}
-              </div>
-              <div className="text-[11px] sm:text-xs text-blue-600 font-semibold tracking-wide mt-1 truncate">
-                {businessProfile.tagline || "ENTERPRISES ERP"}
-              </div>
-            </div>
-          </div>
-
-          {/* Heading */}
-          <div className="mb-5 sm:mb-6">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
-              Sign In
-            </h1>
-          </div>
-
-          {/* Clean 3-Way Role Switcher (Grid layout prevents any text truncation on mobile) */}
-          <div className="grid grid-cols-3 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 mb-5 sm:mb-6">
-            <button
-              type="button"
-              onClick={() => handleTabChange("owner")}
-              className={`py-2 px-1 sm:px-3 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1 sm:gap-1.5 ${
-                activePortal === "owner"
-                  ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Crown className="w-3.5 h-3.5 shrink-0" />
-              <span>Owner</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleTabChange("manager")}
-              className={`py-2 px-1 sm:px-3 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1 sm:gap-1.5 ${
-                activePortal === "manager"
-                  ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/30"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <BriefcaseBusiness className="w-3.5 h-3.5 shrink-0" />
-              <span>Manager</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleTabChange("admin")}
-              className={`py-2 px-1 sm:px-3 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1 sm:gap-1.5 ${
-                activePortal === "admin"
-                  ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Admin</span>
-            </button>
-          </div>
-
-          {/* Error Message */}
-          {errorMsg && (
-            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs mb-4 space-y-2 animate-fadeIn">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <div className="leading-snug font-medium">{errorMsg}</div>
-              </div>
-              {suggestedPortal && suggestedPortal !== activePortal && (
-                <button
-                  type="button"
-                  onClick={() => handleTabChange(suggestedPortal)}
-                  className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors flex items-center justify-center gap-1.5"
-                >
-                  <span>Switch to {PORTAL_METADATA[suggestedPortal].title}</span>
-                  <ArrowRight className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Success Message */}
-          {successMsg && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs mb-4 flex items-center gap-2 animate-fadeIn">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <div className="font-semibold">{successMsg}</div>
-            </div>
-          )}
-
-          {/* Sign In Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Email Field */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Mail className="w-4 h-4" />
-                </div>
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  inputMode="email"
-                  value={emailOrUsername}
-                  onChange={(e) => setEmailOrUsername(e.target.value)}
-                  placeholder="name@company.com"
-                  className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium text-slate-900 text-base sm:text-sm transition-all placeholder:text-slate-400"
-                />
-              </div>
-            </div>
-
-            {/* Password Field */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-medium text-slate-900 text-base sm:text-sm transition-all placeholder:text-slate-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 transition-colors"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Remember Me & Forgot Password Row */}
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 cursor-pointer select-none py-1">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <span className="font-medium text-slate-600 text-xs">Remember Me</span>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowForgotPassword(true);
-                  setResetEmail(emailOrUsername.includes("@") ? emailOrUsername : "");
-                  setResetError(null);
-                  setResetSuccess(null);
-                }}
-                className="font-semibold text-blue-600 hover:text-blue-700 text-xs transition-colors py-1"
-              >
-                Forgot password?
-              </button>
-            </div>
-
-            {/* Clean Gradient Action Button */}
-            <button
-              type="submit"
-              disabled={isLoading}
-              className={`w-full py-3.5 px-4 rounded-xl text-white font-bold text-sm shadow-lg transition-all duration-200 flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-60 bg-gradient-to-r mt-3 ${
-                activePortal === "owner"
-                  ? "from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-blue-500/25"
-                  : activePortal === "manager"
-                  ? "from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-emerald-500/25"
-                  : "from-purple-600 to-indigo-700 hover:from-purple-700 hover:to-indigo-800 shadow-purple-500/25"
-              }`}
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Signing In...</span>
-                </>
-              ) : (
-                <>
-                  <span>Sign In</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-medium">
-            <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
-            <span>Authenticated via Supabase Access Control</span>
-          </div>
-        </div>
-
-        {/* ===================================================================== */}
-        {/* RIGHT: DYNAMIC 3D ARTISTIC FOCAL POINT (Hidden on mobile/tablet)      */}
-        {/* ===================================================================== */}
-        <div className="hidden lg:flex flex-1 w-full items-center justify-center relative py-6 lg:py-10">
-          
-          <div className="relative w-full max-w-[440px] aspect-square flex items-center justify-center">
-            
-            {/* Dynamic Ambient Orbit Glow */}
-            <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-blue-600/30 via-indigo-500/20 to-cyan-400/30 blur-2xl animate-pulse" />
-
-            {/* Animated Orbiting Ring 1 */}
-            <div 
-              className="absolute inset-4 rounded-full border border-dashed border-blue-400/20"
-              style={{ animation: "spin 35s linear infinite" }}
-            />
-            
-            {/* Animated Orbiting Ring 2 */}
-            <div 
-              className="absolute inset-14 rounded-full border border-indigo-400/20"
-              style={{ animation: "spin 25s linear infinite reverse" }}
-            />
-
-            {/* Floating 3D Geometric Isometric Sculpture & Particles */}
-            <svg 
-              viewBox="0 0 500 500" 
-              className="w-full h-full relative z-10 drop-shadow-[0_25px_35px_rgba(0,0,0,0.6)]"
-            >
-              <defs>
-                {/* 3D Gradients */}
-                <linearGradient id="cubeTop" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#60A5FA" />
-                  <stop offset="100%" stopColor="#2563EB" />
-                </linearGradient>
-                <linearGradient id="cubeLeft" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#1D4ED8" />
-                  <stop offset="100%" stopColor="#0F172A" />
-                </linearGradient>
-                <linearGradient id="cubeRight" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#3B82F6" />
-                  <stop offset="100%" stopColor="#1E3A8A" />
-                </linearGradient>
-
-                <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#FDE68A" />
-                  <stop offset="50%" stopColor="#F59E0B" />
-                  <stop offset="100%" stopColor="#B45309" />
-                </linearGradient>
-
-                <linearGradient id="glassSphere" x1="20%" y1="20%" x2="80%" y2="80%">
-                  <stop offset="0%" stopColor="#93C5FD" stopOpacity="0.9" />
-                  <stop offset="40%" stopColor="#3B82F6" stopOpacity="0.6" />
-                  <stop offset="100%" stopColor="#1E3A8A" stopOpacity="0.2" />
-                </linearGradient>
-
-                <linearGradient id="emeraldSphere" x1="20%" y1="20%" x2="80%" y2="80%">
-                  <stop offset="0%" stopColor="#6EE7B7" stopOpacity="0.9" />
-                  <stop offset="50%" stopColor="#10B981" stopOpacity="0.6" />
-                  <stop offset="100%" stopColor="#064E3B" stopOpacity="0.2" />
-                </linearGradient>
-
-                <filter id="glowLight" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="8" result="blur" />
-                  <feComposite in="SourceGraphic" in2="blur" operator="over" />
-                </filter>
-              </defs>
-
-              {/* Base Isometric Shadow */}
-              <ellipse cx="250" cy="385" rx="140" ry="40" fill="#030712" opacity="0.6" filter="url(#glowLight)" />
-
-              {/* Floating Base Platform */}
-              <g className="transition-transform duration-700">
-                <polygon points="250,330 380,260 250,190 120,260" fill="url(#cubeTop)" opacity="0.85" />
-                <polygon points="120,260 250,330 250,370 120,300" fill="url(#cubeLeft)" />
-                <polygon points="250,330 380,260 380,300 250,370" fill="url(#cubeRight)" />
-              </g>
-
-              {/* Floating Central Core Crystal / Shield */}
-              <g style={{ animation: "float 4s ease-in-out infinite" }}>
-                {/* 3D Monolith Facets */}
-                <polygon points="250,105 320,150 250,195 180,150" fill="url(#cubeTop)" />
-                <polygon points="180,150 250,195 250,265 180,220" fill="url(#cubeLeft)" />
-                <polygon points="250,195 320,150 320,220 250,265" fill="url(#cubeRight)" />
-
-                {/* Inner Glowing TPM Emblem Facet */}
-                <circle cx="250" cy="180" r="32" fill="url(#goldGrad)" filter="url(#glowLight)" opacity="0.9" />
-                <text 
-                  x="250" 
-                  y="186" 
-                  textAnchor="middle" 
-                  fill="#1E293B" 
-                  fontSize="16" 
-                  fontWeight="900" 
-                  fontFamily="system-ui"
-                  letterSpacing="1"
-                >
-                  TPM
-                </text>
-              </g>
-
-              {/* Dynamic Floating Particles & 3D Spheres (Inspired by Image 2's floating leaves/elements) */}
-              {/* Particle 1: Cyan Sphere */}
-              <g style={{ animation: "float 3s ease-in-out infinite 0.5s" }}>
-                <circle cx="115" cy="180" r="22" fill="url(#glassSphere)" />
-                <circle cx="110" cy="173" r="6" fill="#FFFFFF" opacity="0.7" />
-              </g>
-
-              {/* Particle 2: Emerald Orb */}
-              <g style={{ animation: "float 4.5s ease-in-out infinite 1s" }}>
-                <circle cx="385" cy="190" r="18" fill="url(#emeraldSphere)" />
-                <circle cx="380" cy="184" r="5" fill="#FFFFFF" opacity="0.6" />
-              </g>
-
-              {/* Particle 3: Gold Prism */}
-              <g style={{ animation: "float 3.5s ease-in-out infinite 1.5s" }}>
-                <polygon points="370,110 390,95 380,125" fill="url(#goldGrad)" opacity="0.9" />
-              </g>
-
-              {/* Particle 4: Floating Sapphire Shard */}
-              <g style={{ animation: "float 5s ease-in-out infinite 0.8s" }}>
-                <polygon points="140,290 155,275 148,305" fill="#60A5FA" opacity="0.8" />
-              </g>
-
-              {/* Floating Metallic Rod Accent (3D cylinder representing Steel) */}
-              <g style={{ animation: "float 4s ease-in-out infinite 0.3s" }}>
-                <rect x="330" y="270" width="12" height="65" rx="6" transform="rotate(-25 330 270)" fill="url(#goldGrad)" opacity="0.85" />
-              </g>
-
-              {/* Floating Cement Block Accent (Isometric mini cube) */}
-              <g style={{ animation: "float 3.8s ease-in-out infinite 1.2s" }}>
-                <polygon points="110,120 130,108 110,96 90,108" fill="#93C5FD" opacity="0.9" />
-                <polygon points="90,108 110,120 110,135 90,123" fill="#3B82F6" />
-                <polygon points="110,120 130,108 130,123 110,135" fill="#1D4ED8" />
-              </g>
-
-              {/* Soft Ambient Light Sparks */}
-              <circle cx="200" cy="95" r="2.5" fill="#FFFFFF" opacity="0.8" />
-              <circle cx="310" cy="85" r="3" fill="#FDE68A" opacity="0.9" />
-              <circle cx="160" cy="220" r="2" fill="#93C5FD" opacity="0.7" />
-              <circle cx="340" cy="230" r="2.5" fill="#6EE7B7" opacity="0.8" />
-            </svg>
-          </div>
-        </div>
-
+    <div className="relative min-h-screen w-full bg-[#071122] text-slate-100 flex flex-col justify-between overflow-x-hidden font-sans">
+      {/* Architectural Twilight Backdrop + Atmospheric Layers */}
+      <div className="fixed inset-0 z-0 pointer-events-none">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/hero-architectural.jpg"
+          alt=""
+          className="w-full h-full object-cover object-center opacity-35"
+        />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(circle at 20% 20%, rgba(212,175,55,0.12) 0%, transparent 45%), linear-gradient(135deg, rgba(7,16,33,0.96) 0%, rgba(9,20,40,0.88) 55%, rgba(6,12,24,0.96) 100%)",
+          }}
+        />
+        <div className="absolute inset-0 bg-[radial-gradient(rgba(212,175,55,0.08)_1px,transparent_1px)] [background-size:28px_28px] opacity-30" />
       </div>
 
-      {/* ===================================================================== */}
-      {/* FORGOT PASSWORD MODAL                                                 */}
-      {/* ===================================================================== */}
+      {/* Top Navigation Strip */}
+      <header className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 flex items-center justify-between gap-3">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0D1A30]/85 hover:bg-[#16294B] border border-[#D4AF37]/40 hover:border-[#F3D37A] text-xs font-semibold text-[#F7F1E3] hover:text-[#FCE79C] transition-all shadow-sm"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Homepage</span>
+        </Link>
+
+        <Link
+          href="/"
+          aria-label="Home"
+          title="Home"
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D1A30]/80 hover:bg-[#16294B] border border-white/10 hover:border-[#D4AF37]/40 text-xs font-medium text-slate-300 hover:text-white transition-all"
+        >
+          <Home className="w-3.5 h-3.5 text-[#E5BE5B]" />
+          <span className="hidden sm:inline">Home</span>
+        </Link>
+      </header>
+
+      {/* Main Split Container */}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-10 flex items-center justify-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          {/* LEFT SHOWCASE COLUMN (Desktop rich branding; compact header on Mobile) */}
+          <div className="lg:col-span-6 space-y-5 text-center lg:text-left">
+            <div className="inline-flex items-center justify-center lg:justify-start gap-3">
+              <div className="p-2.5 rounded-2xl bg-[#0D1A30]/90 border border-[#D4AF37]/40 shadow-lg">
+                <BrandLogoMark className="w-12 h-7 sm:w-14 sm:h-8" />
+              </div>
+              <div className="text-left">
+                <div
+                  className="text-lg sm:text-xl font-extrabold tracking-[0.06em] uppercase bg-gradient-to-b from-[#FCE9A6] via-[#E2B74B] to-[#B68324] bg-clip-text text-transparent"
+                  style={{ fontFamily: "var(--font-cinzel), serif" }}
+                >
+                  {businessProfile.name}
+                </div>
+                <div className="text-[11px] sm:text-xs text-[#E8DFC9] font-medium">
+                  {businessProfile.tagline}
+                </div>
+              </div>
+            </div>
+
+            <div className="hidden lg:block space-y-3 pt-1">
+              <p className="text-sm text-slate-300 leading-relaxed max-w-md">
+                Sign in with your authorized role credentials to manage business operations,
+                website content, and system administration.
+              </p>
+            </div>
+          </div>
+
+          {/* RIGHT SIGN-IN CARD */}
+          <div className="lg:col-span-6 flex justify-center lg:justify-end">
+            <div className="w-full max-w-[440px] rounded-3xl p-[1.5px] bg-gradient-to-br from-[#F3D37A]/55 via-[#D4AF37]/25 to-[#0D1A30] shadow-[0_28px_80px_rgba(0,0,0,0.75)]">
+              <div className="w-full rounded-[22px] bg-[#0B1526]/95 backdrop-blur-2xl p-5 sm:p-8 space-y-5">
+                {/* Card Title */}
+                <div className="space-y-1">
+                  <h2
+                    className="text-2xl sm:text-[28px] font-bold text-white tracking-tight"
+                    style={{ fontFamily: "var(--font-playfair), serif" }}
+                  >
+                    Sign In
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Select your portal role and enter your registered credentials.
+                  </p>
+                </div>
+
+                {/* 3-Way Role Switcher */}
+                <div className="grid grid-cols-3 gap-1 bg-[#07101F] p-1 rounded-2xl border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("owner")}
+                    className={`py-2.5 px-2 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1.5 ${
+                      activePortal === "owner"
+                        ? "bg-gradient-to-r from-[#E6C05A] to-[#C28E28] text-[#081224] shadow-md"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <Crown className="w-3.5 h-3.5 shrink-0" />
+                    <span>Owner</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("manager")}
+                    className={`py-2.5 px-2 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1.5 ${
+                      activePortal === "manager"
+                        ? "bg-emerald-600 text-white shadow-md shadow-emerald-600/25"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <BriefcaseBusiness className="w-3.5 h-3.5 shrink-0" />
+                    <span>Manager</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleTabChange("admin")}
+                    className={`py-2.5 px-2 rounded-xl font-bold text-xs transition-all duration-200 flex items-center justify-center gap-1.5 ${
+                      activePortal === "admin"
+                        ? "bg-gradient-to-r from-[#E6C05A] to-[#C28E28] text-[#081224] shadow-md"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Admin</span>
+                  </button>
+                </div>
+
+                {/* Error Alert */}
+                {errorMsg && (
+                  <div className="p-3.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs space-y-2">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                      <div className="leading-snug font-medium">{errorMsg}</div>
+                    </div>
+                    {suggestedPortal && suggestedPortal !== activePortal && (
+                      <button
+                        type="button"
+                        onClick={() => handleTabChange(suggestedPortal)}
+                        className="w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition-colors flex items-center justify-center gap-1.5"
+                      >
+                        <span>Switch to {PORTAL_METADATA[suggestedPortal].title}</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Success Alert */}
+                {successMsg && (
+                  <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <div className="font-semibold">{successMsg}</div>
+                  </div>
+                )}
+
+                {/* Form */}
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="email"
+                        required
+                        autoComplete="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        inputMode="email"
+                        value={emailOrUsername}
+                        onChange={(e) => setEmailOrUsername(e.target.value)}
+                        placeholder="name@company.com"
+                        className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-white/15 bg-[#07101F]/90 hover:border-[#D4AF37]/45 focus:border-[#F3D37A] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]/30 font-medium text-white text-base sm:text-sm transition-all placeholder:text-slate-500 [&:-webkit-autofill]:shadow-[inset_0_0_0px_1000px_#07101F] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full pl-10 pr-11 py-3 rounded-xl border border-white/15 bg-[#07101F]/90 hover:border-[#D4AF37]/45 focus:border-[#F3D37A] focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]/30 font-medium text-white text-base sm:text-sm transition-all placeholder:text-slate-500 [&:-webkit-autofill]:shadow-[inset_0_0_0px_1000px_#07101F] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-[#F3D37A] transition-colors"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-0.5">
+                    <label className="flex items-center gap-2 cursor-pointer select-none py-1">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="w-4 h-4 rounded border-white/25 bg-[#07101F] text-[#D4AF37] focus:ring-[#D4AF37]"
+                      />
+                      <span className="font-medium text-slate-300 text-xs">Remember Me</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowForgotPassword(true);
+                        setResetEmail(emailOrUsername.includes("@") ? emailOrUsername : "");
+                        setResetError(null);
+                        setResetSuccess(null);
+                      }}
+                      className="font-semibold text-[#E5C15C] hover:text-[#FCE79C] text-xs transition-colors py-1"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className={`w-full py-3.5 px-4 rounded-xl font-bold text-sm shadow-lg transition-all duration-200 flex items-center justify-center gap-2 active:scale-[0.98] disabled:opacity-60 bg-gradient-to-r mt-2 ${activeDisplay.buttonGrad}`}
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Signing In...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="pt-4 border-t border-white/10 flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-medium">
+                  <Lock className="w-3 h-3 text-emerald-400 shrink-0" />
+                  <span>Protected by Supabase Role-Based Access Control</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* Subtle Footer Note */}
+      <footer className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-8 pb-4 text-center text-[11px] text-slate-400">
+        {businessProfile.name} · Secure Portal
+      </footer>
+
+      {/* Forgot Password Modal */}
       {showForgotPassword && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 text-slate-900 shadow-2xl border border-slate-200 space-y-4 animate-fadeIn">
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="bg-[#0B1526] border border-[#D4AF37]/40 rounded-3xl max-w-md w-full p-6 text-slate-100 shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/35 text-[#F3D37A] flex items-center justify-center shrink-0">
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-bold text-base text-slate-900">Forgot Password</h3>
-                <p className="text-xs text-slate-500">
-                  Enter your registered email to receive password reset instructions.
+                <h3 className="font-bold text-base text-white">Reset Password</h3>
+                <p className="text-xs text-slate-400">
+                  Enter your registered email to receive recovery instructions.
                 </p>
               </div>
             </div>
 
             {resetError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
                 <span>{resetError}</span>
               </div>
             )}
 
             {resetSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-200 text-xs flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <span>{resetSuccess}</span>
               </div>
             )}
 
-            <form onSubmit={handleResetPassword} className="space-y-3.5 text-xs">
+            <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
+                <label className="block font-semibold text-slate-300 mb-1.5">
                   Registered Account Email
                 </label>
                 <input
@@ -578,22 +539,22 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
                   placeholder="you@company.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500 text-xs"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/15 bg-[#07101F] text-white focus:outline-hidden focus:ring-2 focus:ring-[#D4AF37]/40 focus:border-[#F3D37A] text-base sm:text-xs"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowForgotPassword(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold text-xs"
+                  className="px-4 py-2 rounded-xl text-slate-300 hover:bg-white/10 font-semibold text-xs transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={resetLoading}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#E6C05A] to-[#C28E28] text-[#081224] font-bold text-xs flex items-center gap-1.5 shadow-sm disabled:opacity-50"
                 >
                   {resetLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Send Reset Link</span>
@@ -603,18 +564,6 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
           </div>
         </div>
       )}
-
-      {/* Global Inline Keyframe Animations */}
-      <style jsx global>{`
-        @keyframes float {
-          0%, 100% {
-            transform: translateY(0px) rotate(0deg);
-          }
-          50% {
-            transform: translateY(-10px) rotate(1.5deg);
-          }
-        }
-      `}</style>
     </div>
   );
 }

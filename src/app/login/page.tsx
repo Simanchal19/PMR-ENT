@@ -2,8 +2,8 @@ import LoginView from "@/components/auth/LoginView";
 import { Suspense } from "react";
 
 export const metadata = {
-  title: "Login — THE PRAMOD MAHARAJ ENTERPRISES ERP",
-  description: "Select account type to sign in to TPM Business ERP",
+  title: "Login — SHRI SAHU SONS",
+  description: "Sign in to SHRI SAHU SONS Owner, Manager, or Admin portal",
 };
 
 export default function LoginPage() {

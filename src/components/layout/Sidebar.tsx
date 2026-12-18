@@ -163,6 +163,9 @@ export default function Sidebar() {
         { href: "/cash-flow", label: "Cash Outflows", icon: Banknote },
         { href: "/reports", label: "Financial Reports", icon: BarChart3 },
         { href: "/import", label: "Excel Migration", icon: FileSpreadsheet, badge: "Admin" },
+        ...(role === "owner" || role === "admin"
+          ? [{ href: "/admin", label: "Website Admin Panel", icon: Building2, badge: "Owner" }]
+          : []),
         { href: "/information", label: "Company Information", icon: Building2 },
         { href: "/settings", label: "Settings & Audit", icon: Settings },
       ],

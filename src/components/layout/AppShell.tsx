@@ -20,6 +20,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // Routes where sidebar and dashboard header should NOT be displayed
   const isStandaloneRoute =
     pathname === "/" ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
     pathname === "/login" ||
     pathname === "/owner-login" ||
     pathname === "/manager-login" ||
