@@ -20,11 +20,18 @@ export default function SalesPage() {
   const [categoryFilter, setCategoryFilter] = useState<"all" | BillCategory>("all");
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [billToDelete, setBillToDelete] = useState<Bill | null>(null);
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showAllBills, setShowAllBills] = useState(false);
 
+  const openDeleteConfirmation = (bill: Bill) => {
+    setDeleteError(null);
+    setDeleteConfirmed(false);
+    setBillToDelete(bill);
+  };
+
   const handleConfirmDelete = () => {
-    if (!billToDelete) return;
+    if (!billToDelete || !deleteConfirmed) return;
     const session = getClientSession();
     const actor = session?.user?.fullName || "System User";
     const res = deleteBill(billToDelete.id, actor);
@@ -36,6 +43,7 @@ export default function SalesPage() {
       setSelectedBill(null);
     }
     setBillToDelete(null);
+    setDeleteConfirmed(false);
     setDeleteError(null);
     loadData();
   };
@@ -371,10 +379,8 @@ export default function SalesPage() {
                           </Link>
                         )}
                         <button
-                          onClick={() => {
-                            setDeleteError(null);
-                            setBillToDelete(bill);
-                          }}
+                          type="button"
+                          onClick={() => openDeleteConfirmation(bill)}
                           className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors"
                           title="Delete Invoice"
                           aria-label={`Delete Invoice ${bill.bill_number}`}
@@ -426,64 +432,129 @@ export default function SalesPage() {
             settlement={settlementByBillId.get(selectedBill.id)}
             bankAccount={primaryBankAccount}
             onClose={() => setSelectedBill(null)}
-            onDelete={(bill) => {
-              setDeleteError(null);
-              setBillToDelete(bill);
-            }}
+            onDelete={openDeleteConfirmation}
             onPrint={handlePrintInvoice}
           />
         );
       })()}
 
       {/* Delete Invoice Confirmation Modal */}
-      {billToDelete && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-xl bg-rose-100 text-rose-600 shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="text-base font-bold text-slate-900">
-                  Delete Invoice #{billToDelete.bill_number}?
-                </h3>
-                <p className="text-xs text-slate-600 mt-1">
-                  This will permanently remove invoice <strong>#{billToDelete.bill_number}</strong> for{" "}
-                  <strong>{billToDelete.customer_name}</strong> ({formatCurrency(billToDelete.total_amount)}).
-                  Customer ledger balance and inventory stock will automatically reconcile, and the deletion will be recorded in the audit log.
-                </p>
-              </div>
-            </div>
+      {billToDelete && (() => {
+        const delSettlement = settlementByBillId.get(billToDelete.id);
+        const hasLinkedSettlement =
+          Boolean(delSettlement) &&
+          ((delSettlement?.allocated_payments_amount || 0) > 0.005 ||
+            (delSettlement?.approved_returns_amount || 0) > 0.005);
 
-            {deleteError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
-                {deleteError}
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-invoice-modal-title"
+          >
+            <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-rose-100 text-rose-600 shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 id="delete-invoice-modal-title" className="text-base font-bold text-slate-900">
+                    Confirm Delete Invoice #{billToDelete.bill_number}?
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    You are about to permanently delete this invoice. Customer ledger balance and inventory stock will automatically reconcile, and this action will be logged.
+                  </p>
+                </div>
               </div>
-            )}
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setBillToDelete(null);
-                  setDeleteError(null);
-                }}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Confirm Delete</span>
-              </button>
+              {/* Invoice Summary Box */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Bill No &amp; Date</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    #{billToDelete.bill_number} · {formatDate(billToDelete.bill_date)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Customer</span>
+                  <span className="font-bold text-slate-900 truncate max-w-[220px]">
+                    {billToDelete.customer_name}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Amount</span>
+                  <span className="font-mono font-black text-rose-700">
+                    {formatCurrency(billToDelete.total_amount)}
+                  </span>
+                </div>
+              </div>
+
+              {hasLinkedSettlement && delSettlement && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
+                  <strong>Payments / Returns Linked:</strong>{" "}
+                  {delSettlement.allocated_payments_amount > 0
+                    ? `${formatCurrency(delSettlement.allocated_payments_amount)} in allocated payment(s)`
+                    : ""}
+                  {delSettlement.allocated_payments_amount > 0 &&
+                  delSettlement.approved_returns_amount > 0
+                    ? " and "
+                    : ""}
+                  {delSettlement.approved_returns_amount > 0
+                    ? `${formatCurrency(delSettlement.approved_returns_amount)} in approved return(s)`
+                    : ""}{" "}
+                  are linked to this invoice. Reverse them first before deleting.
+                </div>
+              )}
+
+              {deleteError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+                  {deleteError}
+                </div>
+              )}
+
+              {/* Explicit Confirmation Checkbox */}
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border border-rose-200/80 bg-rose-50/40 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirmed}
+                  onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                  data-testid="confirm-delete-checkbox"
+                  className="mt-0.5 w-4 h-4 rounded border-rose-300 text-rose-600 focus:ring-rose-500 shrink-0"
+                />
+                <span className="text-xs font-semibold text-slate-800 leading-snug">
+                  Yes, I confirm I want to permanently delete Invoice{" "}
+                  <strong className="font-mono text-rose-700">#{billToDelete.bill_number}</strong>.
+                </span>
+              </label>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillToDelete(null);
+                    setDeleteConfirmed(false);
+                    setDeleteError(null);
+                  }}
+                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDelete}
+                  disabled={!deleteConfirmed}
+                  data-testid="confirm-delete-bill-btn"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:bg-rose-300 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Confirm Delete</span>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </>
   );
 }
