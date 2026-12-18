@@ -128,6 +128,10 @@ export interface Bill {
   notes?: string;
   source_sheet?: string;
   is_imported: boolean;
+  influencer_id?: string;
+  influencer_sss_id?: string;
+  influencer_name?: string;
+  attributed_amount?: number;
   items: BillItem[];
   cement_details?: CementDetail;
   rod_details?: RodDetail;
@@ -175,6 +179,8 @@ export interface BusinessBankAccount {
   account_type: 'current' | 'savings' | 'overdraft' | 'cc' | 'other';
   ifsc_code?: string;
   is_active: boolean;
+  total_recommended_amount?: number;
+  total_recommended_bills?: number;
   created_at: string;
   updated_at?: string;
 }
@@ -607,6 +613,8 @@ export interface Influencer {
     ifsc_code: string;
   };
   is_active: boolean;
+  total_recommended_amount?: number;
+  total_recommended_bills?: number;
   created_at: string;
   updated_at?: string;
 }

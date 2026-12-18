@@ -13,9 +13,12 @@ import {
   getRodSizes,
   getHardwareItems,
   calculateInventoryStock,
-  getStoredUserRole
+  getStoredUserRole,
+  getInfluencers,
+  generateNextInfluencerSssId,
+  createInfluencer,
 } from "@/lib/storage";
-import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary } from "@/lib/types";
+import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { validateTransactionDate, formatDisplayDate } from "@/lib/dateUtils";
 import { flushPendingErpSync, getErpSyncStatus, ErpSyncStatus } from "@/lib/erpSync";
@@ -55,8 +58,13 @@ import {
   Loader2,
   Printer,
   RefreshCw,
-  Clock
+  Clock,
+  Info,
+  Check
 } from "lucide-react";
+import RegisterInfluencerModal, {
+  RegisterInfluencerPayload,
+} from "@/components/influencers/RegisterInfluencerModal";
 import Link from "next/link";
 import {
   BarChart,
@@ -123,11 +131,17 @@ function formatGeneratedTimestamp(iso?: string): string {
 export default function CreateBillPage() {
   const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [influencers, setInfluencers] = useState<Influencer[]>([]);
   const [allBills, setAllBills] = useState<Bill[]>([]);
   const [customerSearch, setCustomerSearch] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [selectedInfluencerId, setSelectedInfluencerId] = useState("");
+  const [influencerSearch, setInfluencerSearch] = useState("");
+  const [isInfluencerDropdownOpen, setIsInfluencerDropdownOpen] = useState(false);
+  const influencerDropdownRef = useRef<HTMLDivElement>(null);
+  const [showRegisterInfluencerModal, setShowRegisterInfluencerModal] = useState(false);
   const cementFirstRefs = useRef<(HTMLSelectElement | null)[]>([]);
   const rodFirstRefs = useRef<(HTMLSelectElement | null)[]>([]);
   const dailyFirstRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -239,6 +253,7 @@ export default function CreateBillPage() {
     setSelectedCustomerId(bill.customer_id);
     const custObj = custList.find((c) => c.id === bill.customer_id);
     setCustomerSearch(custObj ? custObj.name : bill.customer_name);
+    setSelectedInfluencerId(bill.influencer_id || "");
     setNotes(bill.notes || "");
 
     const allItems = bill.items || [];
@@ -380,6 +395,7 @@ export default function CreateBillPage() {
 
     const loadCatalogs = () => {
       setAllBills(getBills());
+      setInfluencers(getInfluencers());
       const latestB = getCementBrands();
       const latestS = getRodSizes();
       const latestH = getHardwareItems();
@@ -528,6 +544,12 @@ export default function CreateBillPage() {
     function handleClickOutside(event: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsDropdownOpen(false);
+      }
+      if (
+        influencerDropdownRef.current &&
+        !influencerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsInfluencerDropdownOpen(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
@@ -752,6 +774,51 @@ export default function CreateBillPage() {
   }, [customers, customerSearch]);
 
   const selectedCustomer = customers.find(c => c.id === selectedCustomerId);
+  const selectedInfluencer = influencers.find((inf) => inf.id === selectedInfluencerId) || null;
+  const nextInfluencerSssId = useMemo(
+    () => generateNextInfluencerSssId(influencers),
+    [influencers]
+  );
+
+  const matchingInfluencers = useMemo(() => {
+    const q = influencerSearch.trim().toLowerCase();
+    const active = influencers.filter((inf) => inf.is_active !== false);
+    if (!q) return active.slice(0, 40);
+    return active
+      .filter(
+        (inf) =>
+          inf.name.toLowerCase().includes(q) ||
+          inf.sss_id.toLowerCase().includes(q) ||
+          inf.phone_1.toLowerCase().includes(q) ||
+          inf.segment.toLowerCase().includes(q)
+      )
+      .slice(0, 50);
+  }, [influencers, influencerSearch]);
+
+  const handleRegisterNewInfluencer = (payload: RegisterInfluencerPayload) => {
+    const session = getClientSession();
+    const actor = session?.user?.fullName || session?.user?.username || "System User";
+    const created = createInfluencer(
+      {
+        name: payload.name,
+        registration_date: payload.registration_date,
+        address: payload.address,
+        phone_1: payload.phone_1,
+        phone_2: payload.phone_2,
+        segment: payload.segment,
+        aadhaar: payload.aadhaar,
+        pan: payload.pan,
+        bank: payload.bank,
+      },
+      actor
+    );
+    setInfluencers(getInfluencers());
+    setSelectedInfluencerId(created.id);
+    setInfluencerSearch("");
+    setIsInfluencerDropdownOpen(false);
+    setShowRegisterInfluencerModal(false);
+    return created;
+  };
 
   const handleSelectCustomer = (c: Customer) => {
     setSelectedCustomerId(c.id);
@@ -948,6 +1015,9 @@ export default function CreateBillPage() {
     setSelectedCustomerId("");
     setCustomerSearch("");
     setIsDropdownOpen(false);
+    setSelectedInfluencerId("");
+    setInfluencerSearch("");
+    setIsInfluencerDropdownOpen(false);
     setEditingBill(null);
     setIsUpdateSuccess(false);
     const activeB = cementBrands.filter(b => b.isActive);
@@ -1188,6 +1258,10 @@ export default function CreateBillPage() {
             total_amount: currentTotal,
             notes: notes.trim(),
             is_imported: editingBill.is_imported ?? false,
+            influencer_id: selectedInfluencer?.id || undefined,
+            influencer_sss_id: selectedInfluencer?.sss_id || undefined,
+            influencer_name: selectedInfluencer?.name || undefined,
+            attributed_amount: selectedInfluencer ? currentTotal : undefined,
             items,
             cement_details,
             rod_details,
@@ -1234,6 +1308,10 @@ export default function CreateBillPage() {
         status: "posted",
         notes: notes.trim(),
         is_imported: false,
+        influencer_id: selectedInfluencer?.id || undefined,
+        influencer_sss_id: selectedInfluencer?.sss_id || undefined,
+        influencer_name: selectedInfluencer?.name || undefined,
+        attributed_amount: selectedInfluencer ? currentTotal : undefined,
         items,
         cement_details,
         rod_details,
@@ -1360,6 +1438,12 @@ export default function CreateBillPage() {
                     <div className="font-bold text-slate-900 truncate mt-0.5">
                       {successBill.customer_name}
                     </div>
+                    {successBill.influencer_name && (
+                      <div className="text-[11px] font-semibold text-emerald-700 mt-0.5">
+                        Recommended by: {successBill.influencer_name}
+                        {successBill.influencer_sss_id ? ` (${successBill.influencer_sss_id})` : ""}
+                      </div>
+                    )}
                     <div className="text-[11px] font-mono font-bold text-blue-700 mt-0.5">
                       Bill #{successBill.bill_number}
                     </div>
@@ -1547,70 +1631,88 @@ export default function CreateBillPage() {
               </div>
             </div>
 
-            {/* Customer / Party Name + Quick Pills + Bill Date */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5">
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-12 md:gap-4 items-start">
-                {/* Customer Search + Pill Actions (col-span-8 on md+) */}
-                <div className="md:col-span-8 min-w-0 space-y-1.5 relative" ref={dropdownRef}>
-                  <div className="flex items-center justify-between gap-2">
+            {/* Billing Header Card: Bill Date (left) | Customer / Party Name (center) | Influencer / Recommended By (right) */}
+            <div className="bg-white rounded-2xl border border-[#E5E7EB] shadow-2xs p-4 sm:p-6 space-y-3.5">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-4 items-start">
+                {/* Column 1: Bill Date (compact ~200px on desktop) */}
+                <div className="space-y-1.5 w-full">
+                  <div className="min-h-[26px] flex items-center">
+                    <label htmlFor="bill-date-input" className="block text-xs font-bold text-slate-700">
+                      Bill Date <span className="text-rose-500">*</span>
+                    </label>
+                  </div>
+                  <input
+                    id="bill-date-input"
+                    type="date"
+                    required
+                    max={getTodayDateString()}
+                    value={billDate}
+                    onChange={(e) => setBillDate(e.target.value)}
+                    className="w-full h-10 px-3 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  />
+                  <p className="text-[11px] text-slate-400">Defaulted to today ({billDate})</p>
+                </div>
+
+                {/* Column 2: Customer / Party Name (wider flex column) */}
+                <div className="min-w-0 space-y-1.5 relative" ref={dropdownRef}>
+                  <div className="min-h-[26px] flex flex-wrap items-center justify-between gap-1.5">
                     <label className="block text-xs font-bold text-slate-700">
                       Customer / Party Name <span className="text-rose-500">*</span>
                     </label>
-                    <button
-                      type="button"
-                      onClick={handleSelectUnknownCustomer}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 hover:border-amber-300 text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
-                      title="Select Walk-in / Cash Counter Retail Party"
-                    >
-                      <Zap className="w-3 h-3 text-amber-500" />
-                      <span>Retail (UNKNOWN)</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleSelectUnknownCustomer}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold whitespace-nowrap transition-colors"
+                        title="Select Walk-in / Cash Counter Retail Party"
+                      >
+                        <Zap className="w-3 h-3 text-amber-500" />
+                        <span>Retail (UNKNOWN)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAddCustomerModal(customerSearch)}
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold whitespace-nowrap transition-colors"
+                        title="Add a new customer with mobile, address & opening balance"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>New Party</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 md:flex md:items-center md:gap-2">
-                    <div className="relative flex-1 min-w-0">
-                      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
-                        type="text"
-                        required
-                        value={customerSearch}
-                        onFocus={() => setIsDropdownOpen(true)}
-                        onChange={(e) => {
-                          setCustomerSearch(e.target.value);
-                          setSelectedCustomerId("");
-                          setIsDropdownOpen(true);
-                        }}
-                        placeholder="e.g. Sahu, Shree, Saroj..."
-                        className={`w-full pl-9 pr-8 py-2 text-xs rounded-lg border font-semibold bg-white transition-all focus:outline-none focus:ring-2 ${
-                          selectedCustomerId
-                            ? "border-emerald-400 ring-2 ring-emerald-500/20 text-slate-900"
-                            : "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20 text-slate-800"
-                        }`}
-                      />
+                  <div className="relative">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      value={customerSearch}
+                      onFocus={() => setIsDropdownOpen(true)}
+                      onChange={(e) => {
+                        setCustomerSearch(e.target.value);
+                        setSelectedCustomerId("");
+                        setIsDropdownOpen(true);
+                      }}
+                      placeholder="e.g. Sahu, Shree, Saroj, Ramesh, Gupta..."
+                      className={`w-full h-10 pl-9 pr-9 text-xs rounded-lg border font-semibold bg-white transition-all focus:outline-none focus:ring-2 ${
+                        selectedCustomerId
+                          ? "border-emerald-400 ring-2 ring-emerald-500/20 text-slate-900"
+                          : "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20 text-slate-800"
+                      }`}
+                    />
 
-                      {customerSearch ? (
-                        <button
-                          type="button"
-                          onClick={handleClearCustomer}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
-                          title="Clear customer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAddCustomerModal(customerSearch)}
-                      className="w-full md:w-auto inline-flex items-center justify-center gap-1 px-3 py-2 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
-                      title="Add a new customer with mobile, address & opening balance"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>New Party</span>
-                    </button>
+                    {customerSearch ? (
+                      <button
+                        type="button"
+                        onClick={handleClearCustomer}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1 rounded-full hover:bg-slate-100"
+                        title="Clear customer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    )}
                   </div>
 
                   {/* Autocomplete Dropdown Menu */}
@@ -1695,39 +1797,169 @@ export default function CreateBillPage() {
 
                   {/* Selected Confirmation Details Card */}
                   {selectedCustomer && (
-                    <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs flex items-center justify-between mt-1">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <div>
-                          <div className="font-bold text-emerald-950">{selectedCustomer.name}</div>
-                          <div className="text-[11px] text-emerald-700">
-                            {selectedCustomer.phone || selectedCustomer.code || "Registered Customer"}
-                          </div>
+                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <div className="truncate">
+                          <span className="font-bold text-emerald-950">{selectedCustomer.name}</span>
+                          <span className="text-[11px] text-emerald-700 ml-1.5">
+                            ({selectedCustomer.phone || selectedCustomer.code || "Registered"})
+                          </span>
                         </div>
                       </div>
-                      <span className="font-bold text-emerald-800 text-xs">
-                        Ledger Due: {formatCurrency(selectedCustomer.current_balance)}
+                      <span className="font-bold text-emerald-800 text-[11px] shrink-0">
+                        Due: {formatCurrency(selectedCustomer.current_balance)}
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* Bill Date (col-span-4 on md+) */}
-                <div className="md:col-span-4 md:min-w-[160px] w-full space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Bill Date <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    max={getTodayDateString()}
-                    value={billDate}
-                    onChange={(e) => setBillDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                  />
-                  <p className="text-[11px] text-slate-400">Defaulted to today ({billDate})</p>
+                {/* Column 3: Influencer / Recommended By */}
+                <div className="min-w-0 space-y-1.5 relative" ref={influencerDropdownRef}>
+                  <div className="min-h-[26px] flex flex-wrap items-center justify-between gap-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Influencer / Recommended By
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsInfluencerDropdownOpen(false);
+                        setShowRegisterInfluencerModal(true);
+                      }}
+                      data-testid="billing-register-influencer-btn"
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F4F7FB] hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 hover:border-blue-300 text-[11px] font-bold whitespace-nowrap transition-colors shrink-0"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Register Influencer</span>
+                    </button>
+                  </div>
+
+                  {/* Dropdown Trigger Field */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsInfluencerDropdownOpen((prev) => !prev)}
+                      data-testid="billing-influencer-select-trigger"
+                      className="w-full h-10 px-3 text-xs rounded-lg border border-slate-300 bg-white flex items-center justify-between gap-2 text-left transition-all focus:outline-none focus:ring-2 focus:border-blue-500 focus:ring-blue-500/20"
+                    >
+                      {selectedInfluencer ? (
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-semibold text-slate-900 truncate">
+                            {selectedInfluencer.sss_id} - {selectedInfluencer.name}
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold whitespace-nowrap shrink-0">
+                            <Check className="w-2.5 h-2.5" />
+                            <span>Linked to Bill</span>
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400 font-medium truncate">
+                          Select influencer (optional)
+                        </span>
+                      )}
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    {isInfluencerDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-2xl overflow-hidden">
+                        <div className="p-2 border-b border-slate-100 bg-slate-50">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              autoFocus
+                              value={influencerSearch}
+                              onChange={(e) => setInfluencerSearch(e.target.value)}
+                              placeholder="Search influencer name, INF ID..."
+                              className="w-full h-8 pl-8 pr-2.5 text-xs rounded-lg border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {selectedInfluencerId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedInfluencerId("");
+                                setInfluencerSearch("");
+                                setIsInfluencerDropdownOpen(false);
+                              }}
+                              className="w-full px-3 py-2 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+                            >
+                              Unlink Influencer (Direct / No Recommendation)
+                            </button>
+                          )}
+
+                          {matchingInfluencers.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-slate-400 space-y-2">
+                              <p>No registered influencers match.</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsInfluencerDropdownOpen(false);
+                                  setShowRegisterInfluencerModal(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Register Influencer ({nextInfluencerSssId})</span>
+                              </button>
+                            </div>
+                          ) : (
+                            matchingInfluencers.map((inf) => {
+                              const isSel = selectedInfluencerId === inf.id;
+                              return (
+                                <button
+                                  key={inf.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedInfluencerId(inf.id);
+                                    setInfluencerSearch("");
+                                    setIsInfluencerDropdownOpen(false);
+                                  }}
+                                  className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 hover:bg-blue-50/70 transition-colors text-xs ${
+                                    isSel ? "bg-blue-50 font-bold" : ""
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 truncate">
+                                      <span className="font-mono text-blue-700 mr-1.5">{inf.sss_id}</span>
+                                      <span>- {inf.name}</span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 truncate">
+                                      {inf.segment} · {inf.phone_1}
+                                    </div>
+                                  </div>
+                                  {isSel && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
+
+              {/* Bottom Confirmation Bar (Only when an influencer is linked) */}
+              {selectedInfluencer && (
+                <div
+                  data-testid="linked-influencer-banner"
+                  className="w-full rounded-xl bg-[#F4F7FB] border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2 text-xs text-slate-700"
+                >
+                  <Info className="w-4 h-4 text-slate-600 shrink-0" />
+                  <p className="leading-snug lg:truncate">
+                    <strong className="font-bold text-slate-900">
+                      Linked to Influencer: {selectedInfluencer.name} ({selectedInfluencer.sss_id})
+                    </strong>{" "}
+                    <span className="text-slate-600">
+                      — Full bill amount tracked for recommendations
+                    </span>
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Active Item Entry Section — Dense Table Layout */}
@@ -3299,6 +3531,13 @@ export default function CreateBillPage() {
           </div>
         </div>
       )}
+
+      <RegisterInfluencerModal
+        isOpen={showRegisterInfluencerModal}
+        nextSssId={nextInfluencerSssId}
+        onClose={() => setShowRegisterInfluencerModal(false)}
+        onSubmit={handleRegisterNewInfluencer}
+      />
 
       {/* Admin Master Catalog Modals */}
       <CementBrandManagerModal

@@ -1408,6 +1408,7 @@ export function createBill(newBill: Omit<Bill, "id" | "created_at">): Bill {
 
   bills.unshift(bill);
   saveBills(bills);
+  reconcileInfluencerRecommendations(bills);
 
   // Update customer balance
   const custIndex = customers.findIndex(c => c.id === bill.customer_id);
@@ -1497,6 +1498,7 @@ export function updateBill(
 
   bills[idx] = updatedBill;
   saveBills(bills);
+  reconcileInfluencerRecommendations(bills);
 
   // Reconcile customer balance delta
   const customers = getCustomers();
@@ -1565,6 +1567,7 @@ export function deleteBill(
 
   bills.splice(idx, 1);
   saveBills(bills);
+  reconcileInfluencerRecommendations(bills);
 
   if (existing.status === "posted") {
     const customers = getCustomers();
@@ -5269,6 +5272,50 @@ export function getInfluencers(): Influencer[] {
 
 export function saveInfluencers(influencers: Influencer[]): void {
   persistSyncedCollection(STORAGE_KEYS.INFLUENCERS, influencers);
+}
+
+/**
+ * Idempotently recompute each influencer's recommended bill count and attributed total
+ * strictly from active posted bills without modifying customer ledger balances.
+ */
+export function reconcileInfluencerRecommendations(allBills?: Bill[]): Influencer[] {
+  const influencers = getInfluencers();
+  if (influencers.length === 0) return influencers;
+
+  const postedBills = (allBills || getBills()).filter((b) => b.status === "posted");
+  const totalsById = new Map<string, { amount: number; count: number }>();
+
+  for (const bill of postedBills) {
+    if (!bill.influencer_id) continue;
+    const prev = totalsById.get(bill.influencer_id) || { amount: 0, count: 0 };
+    const attributed = Math.round(
+      ((bill.attributed_amount ?? bill.total_amount) || 0) * 100
+    ) / 100;
+    prev.amount = Math.round((prev.amount + attributed) * 100) / 100;
+    prev.count += 1;
+    totalsById.set(bill.influencer_id, prev);
+  }
+
+  let changed = false;
+  const next = influencers.map((inf) => {
+    const agg = totalsById.get(inf.id) || { amount: 0, count: 0 };
+    const prevAmt = Number(inf.total_recommended_amount) || 0;
+    const prevCnt = Number(inf.total_recommended_bills) || 0;
+    if (Math.abs(prevAmt - agg.amount) > 0.005 || prevCnt !== agg.count) {
+      changed = true;
+      return {
+        ...inf,
+        total_recommended_amount: agg.amount,
+        total_recommended_bills: agg.count,
+      };
+    }
+    return inf;
+  });
+
+  if (changed) {
+    saveInfluencers(next);
+  }
+  return next;
 }
 
 export function generateNextInfluencerSssId(existing?: Influencer[]): string {

@@ -15,9 +15,10 @@ import {
   createInfluencer,
   generateNextInfluencerSssId,
   getInfluencers,
+  reconcileInfluencerRecommendations,
 } from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
-import { formatDate } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { Influencer, InfluencerSegment } from "@/lib/types";
 import RegisterInfluencerModal, {
   INFLUENCER_SEGMENT_OPTIONS,
@@ -40,7 +41,7 @@ export default function InfluencersPage() {
   const [createdBanner, setCreatedBanner] = useState<Influencer | null>(null);
 
   const loadData = () => {
-    setInfluencers(getInfluencers());
+    setInfluencers(reconcileInfluencerRecommendations());
   };
 
   useEffect(() => {
@@ -234,6 +235,7 @@ export default function InfluencersPage() {
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4">KYC (Aadhaar / PAN)</th>
                   <th className="py-3 px-4">Bank A/C</th>
+                  <th className="py-3 px-4 text-right">Recommended Sales</th>
                   <th className="py-3 px-4">Reg. Date</th>
                 </tr>
               </thead>
@@ -296,6 +298,14 @@ export default function InfluencersPage() {
                       ) : (
                         <span className="text-slate-400">—</span>
                       )}
+                    </td>
+                    <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                      <div className="font-mono font-bold text-emerald-700">
+                        {formatCurrency(inf.total_recommended_amount || 0)}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {inf.total_recommended_bills || 0} bill{(inf.total_recommended_bills || 0) === 1 ? "" : "s"}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 align-top font-mono text-slate-600 whitespace-nowrap">
                       {formatDate(inf.registration_date)}
