@@ -577,4 +577,44 @@ export interface RewardSettings {
   updated_by?: string;
 }
 
+export type InfluencerSegment =
+  | 'Cement & Rod'
+  | 'Electrical & Plumbing'
+  | 'Painter'
+  | 'Hardware & Carpenter'
+  | 'Mix & Miscellaneous';
+
+export interface Influencer {
+  id: string;
+  sss_id: string; // Auto-generated e.g. INF0001
+  organization: string; // Tagged with "shrisahusons"
+  name: string;
+  registration_date: string; // YYYY-MM-DD
+  address: string;
+  phone_1: string;
+  phone_2?: string;
+  segment: InfluencerSegment;
+  aadhaar: {
+    number: string;
+    dob: string;
+    guardian_name: string;
+    address_home: string;
+  };
+  pan: {
+    number: string;
+    dob: string;
+    father_name: string;
+  };
+  bank: {
+    account_type_number: string;
+    bank_name: string;
+    branch_address: string;
+    ifsc_code: string;
+  };
+  is_active: boolean;
+  created_at: string;
+  updated_at?: string;
+}
+
+
 

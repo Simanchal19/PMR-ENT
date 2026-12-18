@@ -33,6 +33,8 @@ import {
   UpiProviderOption,
   EstimateItem,
   HouseEstimate,
+  Influencer,
+  InfluencerSegment,
 } from "./types";
 import { DateRange, isDateInRange } from "./period";
 import {
@@ -65,6 +67,7 @@ const STORAGE_KEYS = {
   SUPPLIER_PAYMENTS: "tpm_supplier_payments_v1",
   PURCHASE_RETURNS: "tpm_purchase_returns_v1",
   ESTIMATES: "tpm_estimates_v1",
+  INFLUENCERS: "tpm_influencers_v1",
 };
 
 // Safe browser local-storage check
@@ -5258,6 +5261,102 @@ export function updateSupplier(
   return { success: true, supplier: updated };
 }
 
+/* ---------------- INFLUENCER REGISTRATION & KYC DIRECTORY ---------------- */
+
+export function getInfluencers(): Influencer[] {
+  return readMemoryCollection<Influencer>(STORAGE_KEYS.INFLUENCERS, () => []);
+}
+
+export function saveInfluencers(influencers: Influencer[]): void {
+  persistSyncedCollection(STORAGE_KEYS.INFLUENCERS, influencers);
+}
+
+export function generateNextInfluencerSssId(existing?: Influencer[]): string {
+  const list = existing || getInfluencers();
+  const maxNum = list.reduce((max, item) => {
+    const match = (item.sss_id || "").match(/^INF(\d+)$/i);
+    const num = match ? parseInt(match[1], 10) : 0;
+    return Number.isFinite(num) && num > max ? num : max;
+  }, 0);
+  const nextNum = Math.max(maxNum + 1, list.length + 1);
+  return `INF${nextNum.toString().padStart(4, "0")}`;
+}
+
+export function createInfluencer(
+  data: {
+    name: string;
+    registration_date: string;
+    address: string;
+    phone_1: string;
+    phone_2?: string;
+    segment: InfluencerSegment;
+    aadhaar: {
+      number: string;
+      dob: string;
+      guardian_name: string;
+      address_home: string;
+    };
+    pan: {
+      number: string;
+      dob: string;
+      father_name: string;
+    };
+    bank: {
+      account_type_number: string;
+      bank_name: string;
+      branch_address: string;
+      ifsc_code: string;
+    };
+  },
+  actor?: string
+): Influencer {
+  const existing = getInfluencers();
+  const sssId = generateNextInfluencerSssId(existing);
+  const nowIso = new Date().toISOString();
+
+  const created: Influencer = {
+    id: `inf-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    sss_id: sssId,
+    organization: "shrisahusons",
+    name: data.name.trim(),
+    registration_date: data.registration_date,
+    address: data.address.trim(),
+    phone_1: data.phone_1.trim(),
+    phone_2: data.phone_2?.trim() || undefined,
+    segment: data.segment,
+    aadhaar: {
+      number: data.aadhaar.number.replace(/\D/g, ""),
+      dob: data.aadhaar.dob,
+      guardian_name: data.aadhaar.guardian_name.trim(),
+      address_home: data.aadhaar.address_home.trim(),
+    },
+    pan: {
+      number: data.pan.number.trim().toUpperCase(),
+      dob: data.pan.dob,
+      father_name: data.pan.father_name.trim(),
+    },
+    bank: {
+      account_type_number: data.bank.account_type_number.trim(),
+      bank_name: data.bank.bank_name.trim(),
+      branch_address: data.bank.branch_address.trim(),
+      ifsc_code: data.bank.ifsc_code.trim().toUpperCase(),
+    },
+    is_active: true,
+    created_at: nowIso,
+  };
+
+  saveInfluencers([created, ...existing]);
+
+  addAuditLog({
+    action: "REGISTER_INFLUENCER",
+    entity: `${sssId} (${created.name})`,
+    actor: actor || "System User",
+    notes: `Registered influencer ${created.name} [${sssId}] under segment "${created.segment}" for shrisahusons.`,
+  });
+
+  return created;
+}
+
 registerErpBootstrapCollector(() => ({
   [STORAGE_KEYS.CUSTOMERS]: getCustomers(),
   [STORAGE_KEYS.BILLS]: getBills(),
@@ -5277,6 +5376,7 @@ registerErpBootstrapCollector(() => ({
   [STORAGE_KEYS.SUPPLIER_PAYMENTS]: getSupplierPayments(),
   [STORAGE_KEYS.PURCHASE_RETURNS]: getPurchaseReturns(),
   [STORAGE_KEYS.ESTIMATES]: getEstimates(),
+  [STORAGE_KEYS.INFLUENCERS]: getInfluencers(),
 }));
 
 

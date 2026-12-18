@@ -27,7 +27,8 @@ import {
   ChevronRight,
   CalendarDays,
   UserPlus,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Contact2
 } from "lucide-react";
 import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
@@ -211,6 +212,7 @@ export default function Sidebar() {
     const isDailyRecordsActive = isNavItemActive("/daily-records");
     const isPaymentGatewayActive = isNavItemActive("/payment-gateway");
     const isRegisterCustomerActive = isNavItemActive("/customers/new");
+    const isInfluencersActive = isNavItemActive("/influencers");
     return (
       <nav className={`flex-1 py-2.5 space-y-2 overflow-y-auto ${isCollapsedRail ? "px-2" : "px-3"}`}>
         {/* OVERVIEW — Always directly accessible */}
@@ -289,6 +291,24 @@ export default function Sidebar() {
             <div className="flex items-center gap-2.5 min-w-0">
               <UserPlus className={`w-4 h-4 shrink-0 ${isRegisterCustomerActive ? "text-white" : "text-slate-400"}`} />
               {!isCollapsedRail && <span className="truncate">Register New Customer</span>}
+            </div>
+          </Link>
+          <Link
+            href="/influencers"
+            title="Register Influencer"
+            onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
+            data-testid="nav-register-influencer"
+            className={`flex items-center ${
+              isCollapsedRail ? "justify-center px-0 py-2.5" : "justify-between px-3 py-2"
+            } rounded-lg text-xs font-medium transition-colors ${
+              isInfluencersActive
+                ? "bg-blue-600 text-white shadow-sm font-semibold"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Contact2 className={`w-4 h-4 shrink-0 ${isInfluencersActive ? "text-white" : "text-slate-400"}`} />
+              {!isCollapsedRail && <span className="truncate">Register Influencer</span>}
             </div>
           </Link>
         </div>
