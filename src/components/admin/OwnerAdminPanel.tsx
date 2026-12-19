@@ -1089,26 +1089,41 @@ export default function OwnerAdminPanel({
                   <Phone className="w-4 h-4 text-[#B68324]" />
                   <div>
                     <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                      Direct Contact Number
+                      Direct Contact &amp; WhatsApp Numbers
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Displayed in the bottom footer strip as a clickable call button.
+                      Displayed in the bottom footer strip as clickable WhatsApp and call buttons.
                     </p>
                   </div>
                 </div>
 
-                <div className="max-w-md text-xs">
-                  <label className="block font-semibold text-slate-700 mb-1.5">
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={draft.contactPhone}
-                    onChange={(e) =>
-                      setDraft((prev) => ({ ...prev, contactPhone: e.target.value }))
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#C9A23F] font-bold tracking-wider"
-                  />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      Call Phone Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={draft.contactPhone}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, contactPhone: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#C9A23F] font-bold tracking-wider"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1.5">
+                      WhatsApp Number
+                    </label>
+                    <input
+                      type="tel"
+                      value={draft.whatsappPhone}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, whatsappPhone: e.target.value }))
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#C9A23F] font-bold tracking-wider"
+                    />
+                  </div>
                 </div>
               </div>
 

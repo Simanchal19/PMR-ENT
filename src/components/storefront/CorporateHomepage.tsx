@@ -241,8 +241,9 @@ function getPlatformSearchUrl(platform: SocialPlatformKey, label: string): strin
 
 export default function CorporateHomepage({ config, isPreview = false }: CorporateHomepageProps) {
   const telHref = formatPhoneTelHref(config.contactPhone);
+  const whatsappNumber = config.whatsappPhone || "7064511922";
   const waHref = formatWhatsAppHref(
-    config.contactPhone,
+    whatsappNumber,
     `Hello ${config.businessName}, I would like to enquire about building materials.`
   );
   const bgSrc = config.backgroundImageUrl || DEFAULT_HERO_BACKGROUND_URL;
@@ -506,8 +507,8 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                   <span className="h-[2px] w-10 sm:w-20 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
                 </div>
 
-                {/* USP Ribbon Banner */}
-                <div className="pt-1 w-full flex justify-center">
+                {/* USP Ribbon Banner (hidden on mobile) */}
+                <div className="hidden sm:flex pt-1 w-full justify-center">
                   <div
                     className="relative inline-flex items-center justify-center w-full max-w-[580px] px-5 sm:px-10 py-2.5 sm:py-3 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-[#F8E49D]/60"
                     style={{
@@ -697,8 +698,8 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                 onClick={(e) => {
                   if (isPreview) e.preventDefault();
                 }}
-                aria-label={`Chat on WhatsApp (${config.contactPhone})`}
-                title={`WhatsApp ${config.contactPhone}`}
+                aria-label={`Chat on WhatsApp (${whatsappNumber})`}
+                title={`WhatsApp ${whatsappNumber}`}
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center shadow-sm hover:scale-105 transition-all"
               >
                 <WhatsAppIcon />

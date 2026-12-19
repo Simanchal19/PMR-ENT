@@ -27,6 +27,7 @@ export interface HomepageConfig {
   proprietorCredentials: string;
   proprietorPhotoUrl: string;
   contactPhone: string;
+  whatsappPhone: string;
   social: HomepageSocialConfig;
   updatedAt?: string;
   updatedBy?: string;
@@ -55,6 +56,7 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
   proprietorCredentials: "IA, BA, LLB++",
   proprietorPhotoUrl: DEFAULT_PROPRIETOR_PHOTO_URL,
   contactPhone: "9937639322",
+  whatsappPhone: "7064511922",
   social: {
     facebookLabel: "Shri Sahu Sons",
     facebookUrl: "",
@@ -218,6 +220,7 @@ export function normalizeHomepageConfig(input: unknown): HomepageConfig {
     ),
     proprietorPhotoUrl: proprietorPhotoCandidate,
     contactPhone: cleanRequiredText(raw.contactPhone, DEFAULT_HOMEPAGE_CONFIG.contactPhone, 32),
+    whatsappPhone: cleanRequiredText(raw.whatsappPhone, DEFAULT_HOMEPAGE_CONFIG.whatsappPhone, 32),
     social: {
       facebookLabel: cleanRequiredText(
         rawSocial.facebookLabel,
