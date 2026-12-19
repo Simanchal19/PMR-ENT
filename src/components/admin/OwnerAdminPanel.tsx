@@ -796,20 +796,7 @@ export default function OwnerAdminPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1.5">
-                      Card Title
-                    </label>
-                    <input
-                      type="text"
-                      value={draft.proprietorTitle}
-                      onChange={(e) =>
-                        setDraft((prev) => ({ ...prev, proprietorTitle: e.target.value }))
-                      }
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-hidden focus:ring-2 focus:ring-[#C9A23F]"
-                    />
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1.5">
                       Proprietor Name
