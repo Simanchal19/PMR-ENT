@@ -507,8 +507,8 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                   <span className="h-[2px] w-10 sm:w-20 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
                 </div>
 
-                {/* USP Ribbon Banner (hidden on mobile) */}
-                <div className="hidden sm:flex pt-1 w-full justify-center">
+                {/* USP Ribbon Banner */}
+                <div className="pt-1 w-full flex justify-center">
                   <div
                     className="relative inline-flex items-center justify-center w-full max-w-[580px] px-5 sm:px-10 py-2.5 sm:py-3 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-[#F8E49D]/60"
                     style={{
@@ -526,8 +526,8 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                 </div>
               </section>
 
-              {/* SECTION 3: BUSINESS HIGHLIGHTS (3 HORIZONTAL HIGHLIGHTS) */}
-              <section aria-label="Business Highlights" className="w-full pt-1 sm:pt-2 lg:pt-3">
+              {/* SECTION 3: BUSINESS HIGHLIGHTS (3 HORIZONTAL HIGHLIGHTS - hidden on mobile) */}
+              <section aria-label="Business Highlights" className="hidden sm:block w-full pt-1 sm:pt-2 lg:pt-3">
                 <div className="grid grid-cols-3 gap-2 sm:gap-0 w-full max-w-[600px] mx-auto">
                   {config.highlights.map((item, idx) => (
                     <div
@@ -536,7 +536,7 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
                         idx > 0 ? "border-l border-[#D4AF37]/35 sm:border-[#D4AF37]/45" : ""
                       }`}
                     >
-                      <div className="hidden sm:flex w-12 h-12 sm:w-16 sm:h-16 xl:w-[70px] xl:h-[70px] rounded-full bg-[#091426]/90 border-2 border-[#D4AF37] shadow-[0_0_24px_rgba(212,175,55,0.22)] items-center justify-center mb-2">
+                      <div className="w-12 h-12 sm:w-16 sm:h-16 xl:w-[70px] xl:h-[70px] rounded-full bg-[#091426]/90 border-2 border-[#D4AF37] shadow-[0_0_24px_rgba(212,175,55,0.22)] flex items-center justify-center mb-2">
                         <HighlightIcon id={item.id} />
                       </div>
                       <span
