@@ -105,7 +105,28 @@ export interface LabourDetails {
   loading?: LabourChargeEntry;
   unloading?: LabourChargeEntry;
   extra_load?: LabourChargeEntry;
+  staff_stock?: LabourChargeEntry;
   total_labour: number;
+}
+
+export type DynamicDiscountType = 'percent' | 'flat' | 'target';
+
+export interface DynamicDiscountInput {
+  id: string;
+  label?: string;
+  type: DynamicDiscountType;
+  value: number;
+  isActive?: boolean;
+}
+
+export interface AppliedDynamicDiscount {
+  id: string;
+  label: string;
+  type: DynamicDiscountType;
+  value: number;
+  base_before: number;
+  applied_amount: number;
+  remaining_after: number;
 }
 
 export interface Bill {
@@ -117,10 +138,17 @@ export interface Bill {
   customer_id: string;
   customer_name: string;
   subtotal: number;
+  categories_subtotal?: number;
   labour_amount?: number;
+  staff_stock_amount?: number;
   labour_details?: LabourDetails;
   transport_amount?: number;
   discount_amount: number;
+  dynamic_discounts_json?: string;
+  total_dynamic_discount?: number;
+  grand_total_before_round_off?: number;
+  round_off_amount?: number;
+  final_invoice_total?: number;
   tax_amount: number;
   total_amount: number;
   payment_status: BillPaymentStatus;

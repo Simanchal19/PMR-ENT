@@ -67,6 +67,7 @@ export default function QuickBillDetailModal({
     (it) =>
       it.unit !== "SERVICE" &&
       !(it.item_name || "").toLowerCase().includes("labour") &&
+      !(it.item_name || "").toLowerCase().includes("staff & stock") &&
       !(it.item_name || "").toLowerCase().includes("transport")
   );
   const displayItems = filteredGoods.length > 0 ? filteredGoods : rawItems;
@@ -331,6 +332,17 @@ export default function QuickBillDetailModal({
                       </span>
                     </div>
                   )}
+                  {Boolean(saleBill.labour_details.staff_stock?.total) && (
+                    <div className="flex justify-between">
+                      <span>
+                        Staff &amp; Stock Charges ({saleBill.labour_details.staff_stock!.qty} ×{" "}
+                        {formatCurrency(saleBill.labour_details.staff_stock!.rate)}):
+                      </span>
+                      <span className="font-mono font-semibold text-slate-800">
+                        +{formatCurrency(saleBill.labour_details.staff_stock!.total)}
+                      </span>
+                    </div>
+                  )}
                 </>
               ) : (
                 Boolean(saleBill?.labour_amount) && (
@@ -405,11 +417,20 @@ export default function QuickBillDetailModal({
                 )
               )}
 
-              {Boolean(saleBill?.discount_amount) && (
+              {Boolean(saleBill?.discount_amount || saleBill?.total_dynamic_discount) && (
                 <div className="flex justify-between text-emerald-700">
-                  <span>Discount:</span>
+                  <span>Dynamic Discount:</span>
                   <span className="font-mono font-semibold">
-                    -{formatCurrency(saleBill?.discount_amount || 0)}
+                    -{formatCurrency(saleBill?.total_dynamic_discount ?? saleBill?.discount_amount ?? 0)}
+                  </span>
+                </div>
+              )}
+              {Boolean(saleBill?.round_off_amount) && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Round Off Amount:</span>
+                  <span className="font-mono font-semibold">
+                    {(saleBill?.round_off_amount || 0) > 0 ? "+" : ""}
+                    {formatCurrency(saleBill?.round_off_amount || 0)}
                   </span>
                 </div>
               )}

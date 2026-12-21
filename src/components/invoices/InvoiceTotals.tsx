@@ -11,6 +11,7 @@ export default function InvoiceTotals({ summary }: InvoiceTotalsProps) {
   const hasAnyAddOns =
     summary.discountAmount > 0 ||
     summary.labourTotal > 0 ||
+    summary.staffStockAmount > 0 ||
     summary.transportAmount > 0 ||
     summary.hasGst ||
     summary.roundOff !== 0;
@@ -20,20 +21,11 @@ export default function InvoiceTotals({ summary }: InvoiceTotalsProps) {
       <div className="w-full sm:w-[360px] space-y-2 text-xs">
         <div className="space-y-1.5 px-1">
           <div className="flex items-center justify-between text-slate-600">
-            <span>Goods Subtotal</span>
+            <span>Goods Subtotal (All Categories)</span>
             <span className="font-mono font-semibold text-slate-900 tabular-nums">
               {formatCurrency(summary.goodsSubtotal)}
             </span>
           </div>
-
-          {summary.discountAmount > 0 && (
-            <div className="flex items-center justify-between text-emerald-700">
-              <span>Discount</span>
-              <span className="font-mono font-semibold tabular-nums">
-                -{formatCurrency(summary.discountAmount)}
-              </span>
-            </div>
-          )}
 
           {summary.labourLoading && (
             <div className="flex items-center justify-between text-slate-600">
@@ -71,6 +63,18 @@ export default function InvoiceTotals({ summary }: InvoiceTotalsProps) {
             </div>
           )}
 
+          {summary.labourStaffStock && (
+            <div className="flex items-center justify-between text-slate-600">
+              <span>
+                Staff &amp; Stock Charges ({summary.labourStaffStock.qty} ×{" "}
+                {formatCurrency(summary.labourStaffStock.rate)})
+              </span>
+              <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                +{formatCurrency(summary.labourStaffStock.total)}
+              </span>
+            </div>
+          )}
+
           {!summary.labourLoading &&
             !summary.labourUnloading &&
             !summary.labourExtraLoad &&
@@ -83,11 +87,73 @@ export default function InvoiceTotals({ summary }: InvoiceTotalsProps) {
               </div>
             )}
 
+          {!summary.labourStaffStock && summary.staffStockAmount > 0 && (
+            <div className="flex items-center justify-between text-slate-600">
+              <span>Staff &amp; Stock Charges</span>
+              <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                +{formatCurrency(summary.staffStockAmount)}
+              </span>
+            </div>
+          )}
+
           {summary.transportAmount > 0 && (
             <div className="flex items-center justify-between text-slate-600">
               <span>Transport Charges</span>
               <span className="font-mono font-semibold text-slate-800 tabular-nums">
                 +{formatCurrency(summary.transportAmount)}
+              </span>
+            </div>
+          )}
+
+          {(summary.discountAmount > 0 || summary.roundOff !== 0) && (
+            <div className="flex items-center justify-between text-slate-700 font-semibold pt-1 border-t border-slate-200/70">
+              <span>Sum of All 9 Categories</span>
+              <span className="font-mono tabular-nums">
+                {formatCurrency(summary.categoriesSubtotal)}
+              </span>
+            </div>
+          )}
+
+          {summary.appliedDiscounts.length > 0 ? (
+            <div className="space-y-1 pt-0.5">
+              {summary.appliedDiscounts.map((disc) => (
+                <div key={disc.id} className="flex items-center justify-between text-emerald-700 text-[11px]">
+                  <span>
+                    {disc.label}{" "}
+                    <span className="text-slate-400">
+                      ({disc.type === "percent" ? `${disc.value}%` : disc.type === "target" ? `Target ${formatCurrency(disc.value)}` : "Flat"} · Left {formatCurrency(disc.remaining_after)})
+                    </span>
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums">
+                    -{formatCurrency(disc.applied_amount)}
+                  </span>
+                </div>
+              ))}
+              {summary.appliedDiscounts.length > 1 && (
+                <div className="flex items-center justify-between text-emerald-800 font-semibold">
+                  <span>Total Dynamic Discount</span>
+                  <span className="font-mono tabular-nums">
+                    -{formatCurrency(summary.discountAmount)}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            summary.discountAmount > 0 && (
+              <div className="flex items-center justify-between text-emerald-700">
+                <span>Discount</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  -{formatCurrency(summary.discountAmount)}
+                </span>
+              </div>
+            )
+          )}
+
+          {(summary.discountAmount > 0 || summary.roundOff !== 0) && (
+            <div className="flex items-center justify-between text-slate-700 font-semibold pt-1 border-t border-slate-200/70">
+              <span>Grand Total (Before Round Off)</span>
+              <span className="font-mono tabular-nums">
+                {formatCurrency(summary.grandTotalBeforeRoundOff)}
               </span>
             </div>
           )}
@@ -131,7 +197,7 @@ export default function InvoiceTotals({ summary }: InvoiceTotalsProps) {
         {/* Highlighted Grand Total */}
         <div className="rounded-xl bg-[#14263D] text-white px-4 py-3 flex items-center justify-between shadow-xs print:bg-slate-100 print:text-[#14263D] print:border-2 print:border-[#14263D]">
           <span className="text-xs font-extrabold uppercase tracking-wider">
-            Grand Total
+            Final Payable Total
           </span>
           <span className="text-lg font-black font-mono tabular-nums tracking-tight">
             {formatCurrency(summary.grandTotal)}

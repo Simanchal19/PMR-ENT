@@ -18,8 +18,9 @@ import {
   generateNextInfluencerSssId,
   createInfluencer,
 } from "@/lib/storage";
-import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer } from "@/lib/types";
+import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer, DynamicDiscountType } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
+import { calculateSalesBillTotals, parseDynamicDiscountsJson, round2 } from "@/lib/billCalculations";
 import { validateTransactionDate, formatDisplayDate } from "@/lib/dateUtils";
 import { flushPendingErpSync, getErpSyncStatus, ErpSyncStatus } from "@/lib/erpSync";
 import { getClientSession } from "@/lib/auth";
@@ -60,7 +61,8 @@ import {
   RefreshCw,
   Clock,
   Info,
-  Check
+  Check,
+  Tag
 } from "lucide-react";
 import RegisterInfluencerModal, {
   RegisterInfluencerPayload,
@@ -106,6 +108,53 @@ const COMMON_ITEM_UNITS = [
 ];
 
 const QUICK_SIZE_CHIPS = ['¼"', '½"', '¾"', '1"', '1¼"', '1½"', '2"', '×', '*'];
+
+type OtherBillCategory = Exclude<BillCategory, "cement" | "rod">;
+
+const OTHER_BILL_CATEGORIES: OtherBillCategory[] = [
+  "mix",
+  "daily",
+  "plumbing",
+  "hardware",
+  "paints",
+  "machinery",
+  "ceramic",
+];
+
+interface DailyItemInput {
+  name: string;
+  brand: string;
+  unit: string;
+  qty: any;
+  rate: any;
+  amount: number;
+}
+
+interface DynamicDiscountRowInput {
+  id: string;
+  label: string;
+  type: DynamicDiscountType;
+  value: string;
+}
+
+const createEmptyDailyRow = (): DailyItemInput => ({
+  name: "",
+  brand: "",
+  unit: "Pcs",
+  qty: "" as any,
+  rate: "" as any,
+  amount: 0,
+});
+
+const createInitialDailyItemsByCategory = (): Record<OtherBillCategory, DailyItemInput[]> => ({
+  mix: [createEmptyDailyRow()],
+  daily: [createEmptyDailyRow()],
+  plumbing: [createEmptyDailyRow()],
+  hardware: [createEmptyDailyRow()],
+  paints: [createEmptyDailyRow()],
+  machinery: [createEmptyDailyRow()],
+  ceramic: [createEmptyDailyRow()],
+});
 
 function formatGeneratedTimestamp(iso?: string): string {
   if (!iso) return "";
@@ -206,21 +255,42 @@ export default function CreateBillPage() {
   const [showCementModal, setShowCementModal] = useState(false);
   const [showRodModal, setShowRodModal] = useState(false);
 
-  // Line Items (Mix, Electrical, Plumbing, Hardware, Paints, Machinery, Ceramic)
-  const [dailyItems, setDailyItems] = useState<
-    Array<{ name: string; brand: string; unit: string; qty: any; rate: any; amount: number }>
-  >([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
+  // Line Items per category across the 7 non-cement/non-rod categories
+  const [dailyItemsByCategory, setDailyItemsByCategory] = useState<
+    Record<OtherBillCategory, DailyItemInput[]>
+  >(() => createInitialDailyItemsByCategory());
+  const activeOtherCategory: OtherBillCategory =
+    category !== "cement" && category !== "rod" ? category : "mix";
+  const dailyItems = dailyItemsByCategory[activeOtherCategory];
+  const setDailyItems = (
+    updater:
+      | DailyItemInput[]
+      | ((prev: DailyItemInput[]) => DailyItemInput[])
+  ) => {
+    const targetCat: OtherBillCategory =
+      category !== "cement" && category !== "rod" ? category : "mix";
+    setDailyItemsByCategory((prev) => ({
+      ...prev,
+      [targetCat]: typeof updater === "function" ? updater(prev[targetCat]) : updater,
+    }));
+  };
   const [activeDailyRowIdx, setActiveDailyRowIdx] = useState<number>(0);
   const [focusedDailyRowIdx, setFocusedDailyRowIdx] = useState<number | null>(null);
 
-  // Additional Charges: Structured Labour (Loading, Unloading, Extra Load) & Transport Cost (Optional)
+  // Additional Charges: Structured Labour (Loading, Unloading, Extra Load), Staff & Stock, & Transport Cost (Optional)
   const [labourLoadingQty, setLabourLoadingQty] = useState("");
   const [labourLoadingRate, setLabourLoadingRate] = useState("");
   const [labourUnloadingQty, setLabourUnloadingQty] = useState("");
   const [labourUnloadingRate, setLabourUnloadingRate] = useState("");
   const [labourExtraLoadQty, setLabourExtraLoadQty] = useState("");
   const [labourExtraLoadRate, setLabourExtraLoadRate] = useState("");
+  const [labourStaffStockQty, setLabourStaffStockQty] = useState("");
+  const [labourStaffStockRate, setLabourStaffStockRate] = useState("");
   const [transportCost, setTransportCost] = useState("");
+
+  // Dynamic Sequential Discounts & Round-Off State
+  const [dynamicDiscounts, setDynamicDiscounts] = useState<DynamicDiscountRowInput[]>([]);
+  const [enableRoundOff, setEnableRoundOff] = useState<boolean>(true);
 
   // Responsive breakpoint detection (< 768px) to render mobile stacked item cards cleanly
   const [isMobile, setIsMobile] = useState(false);
@@ -260,6 +330,7 @@ export default function CreateBillPage() {
     const isServiceItem = (it: any) =>
       it.unit === "SERVICE" ||
       (it.item_name || "").toLowerCase().includes("labour") ||
+      (it.item_name || "").toLowerCase().includes("staff & stock") ||
       (it.item_name || "").toLowerCase().includes("transport");
     const goodsItems = allItems.filter((it) => !isServiceItem(it));
     const labourItem = allItems.find((it) => (it.item_name || "").toLowerCase().includes("labour"));
@@ -273,6 +344,8 @@ export default function CreateBillPage() {
       setLabourUnloadingRate(ld.unloading?.rate ? String(ld.unloading.rate) : "");
       setLabourExtraLoadQty(ld.extra_load?.qty ? String(ld.extra_load.qty) : "");
       setLabourExtraLoadRate(ld.extra_load?.rate ? String(ld.extra_load.rate) : "");
+      setLabourStaffStockQty(ld.staff_stock?.qty ? String(ld.staff_stock.qty) : "");
+      setLabourStaffStockRate(ld.staff_stock?.rate ? String(ld.staff_stock.rate) : "");
     } else {
       const lCost = bill.labour_amount ?? labourItem?.total_amount ?? 0;
       setLabourLoadingQty(lCost > 0 ? "1" : "");
@@ -281,88 +354,172 @@ export default function CreateBillPage() {
       setLabourUnloadingRate("");
       setLabourExtraLoadQty("");
       setLabourExtraLoadRate("");
+      const ssCost = bill.staff_stock_amount ?? 0;
+      setLabourStaffStockQty(ssCost > 0 ? "1" : "");
+      setLabourStaffStockRate(ssCost > 0 ? String(ssCost) : "");
     }
     const tCost = bill.transport_amount ?? transportItem?.total_amount ?? 0;
     setTransportCost(tCost > 0 ? String(tCost) : "");
 
-    if (bill.bill_category === "cement") {
-      if (goodsItems.length > 0) {
-        setCementItems(
-          goodsItems.map((it, idx) => {
-            const rawBrand = (it.item_name || "").replace(/\s*Cement$/i, "").trim();
-            const matchedBrand =
-              bList.find((b) => b.name.toUpperCase() === rawBrand.toUpperCase())?.name ||
-              rawBrand ||
-              "LNT";
-            return {
-              id: it.id || `c-edit-${idx + 1}`,
-              brand: matchedBrand,
-              bags: String(it.quantity || ""),
-              rate: String(it.unit_price || ""),
-              amount: it.total_amount || 0,
-            };
-          })
-        );
-      } else if (bill.cement_details) {
-        setCementItems([
-          {
-            id: "c-edit-1",
-            brand: bill.cement_details.cement_type || "LNT",
-            bags: String(bill.cement_details.qty_bags || ""),
-            rate: String(bill.cement_details.unit_rate || ""),
-            amount: bill.cement_details.amount || 0,
-          },
-        ]);
-      }
-    } else if (bill.bill_category === "rod") {
-      if (goodsItems.length > 0) {
-        setRodItems(
-          goodsItems.map((it, idx) => {
-            const rawSize = (it.item_name || "").replace(/^TMT\s*Steel\s*Rod\s*/i, "").trim();
-            const matchedSize =
-              sList.find((s) => s.size.toLowerCase() === rawSize.toLowerCase())?.size ||
-              rawSize ||
-              "10mm";
-            return {
-              id: it.id || `r-edit-${idx + 1}`,
-              size: matchedSize,
-              brand: it.brand || "",
-              unit: (it.unit || "").toUpperCase() === "PCS" ? "PCS" : "KG",
-              kg: String(it.quantity || ""),
-              rate: String(it.unit_price || ""),
-              amount: it.total_amount || 0,
-            };
-          })
-        );
-      } else if (bill.rod_details) {
-        setRodItems([
-          {
-            id: "r-edit-1",
-            size: bill.rod_details.rod_size || "10mm",
-            brand: "",
-            unit: "KG",
-            kg: String(bill.rod_details.qty_kg || ""),
-            rate: String(bill.rod_details.rate_per_kg || ""),
-            amount: bill.rod_details.amount || 0,
-          },
-        ]);
-      }
+    const parsedDiscounts = parseDynamicDiscountsJson(bill.dynamic_discounts_json);
+    if (parsedDiscounts.length > 0) {
+      setDynamicDiscounts(
+        parsedDiscounts.map((d) => ({
+          id: d.id,
+          label: d.label,
+          type: d.type,
+          value: String(d.value),
+        }))
+      );
+    } else if ((bill.discount_amount || 0) > 0) {
+      setDynamicDiscounts([
+        {
+          id: "disc-edit-1",
+          label: "Discount",
+          type: "flat",
+          value: String(bill.discount_amount),
+        },
+      ]);
     } else {
-      if (goodsItems.length > 0) {
-        setDailyItems(
-          goodsItems.map((it) => ({
-            name: it.item_name || "",
-            brand: it.brand || "",
-            unit: it.unit || "Pcs",
-            qty: it.quantity ?? "",
-            rate: it.unit_price ?? "",
+      setDynamicDiscounts([]);
+    }
+
+    if (bill.round_off_amount !== undefined) {
+      setEnableRoundOff(
+        bill.round_off_amount !== 0 ||
+          Math.abs(Math.round(bill.total_amount) - bill.total_amount) < 0.005
+      );
+    } else {
+      setEnableRoundOff(Math.abs(Math.round(bill.total_amount) - bill.total_amount) < 0.005);
+    }
+
+    const cementGoods = goodsItems.filter(
+      (it) => it.item_category === "cement" || (!it.item_category && bill.bill_category === "cement")
+    );
+    const rodGoods = goodsItems.filter(
+      (it) => it.item_category === "rod" || (!it.item_category && bill.bill_category === "rod")
+    );
+
+    if (cementGoods.length > 0) {
+      setCementItems(
+        cementGoods.map((it, idx) => {
+          const rawBrand = (it.item_name || "").replace(/\s*Cement$/i, "").trim();
+          const matchedBrand =
+            bList.find((b) => b.name.toUpperCase() === rawBrand.toUpperCase())?.name ||
+            rawBrand ||
+            "LNT";
+          return {
+            id: it.id || `c-edit-${idx + 1}`,
+            brand: matchedBrand,
+            bags: String(it.quantity || ""),
+            rate: String(it.unit_price || ""),
             amount: it.total_amount || 0,
-          }))
-        );
-      } else {
-        setDailyItems([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
+          };
+        })
+      );
+    } else if (bill.bill_category === "cement" && bill.cement_details) {
+      setCementItems([
+        {
+          id: "c-edit-1",
+          brand: bill.cement_details.cement_type || "LNT",
+          bags: String(bill.cement_details.qty_bags || ""),
+          rate: String(bill.cement_details.unit_rate || ""),
+          amount: bill.cement_details.amount || 0,
+        },
+      ]);
+    } else {
+      const activeB = bList.filter((b) => b.isActive);
+      setCementItems([
+        {
+          id: "c-1",
+          brand: activeB[0]?.name || "LNT",
+          bags: "",
+          rate: activeB[0]?.defaultRate ? String(activeB[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
+    }
+
+    if (rodGoods.length > 0) {
+      setRodItems(
+        rodGoods.map((it, idx) => {
+          const rawSize = (it.item_name || "").replace(/^TMT\s*Steel\s*Rod\s*/i, "").trim();
+          const matchedSize =
+            sList.find((s) => s.size.toLowerCase() === rawSize.toLowerCase())?.size ||
+            rawSize ||
+            "10mm";
+          return {
+            id: it.id || `r-edit-${idx + 1}`,
+            size: matchedSize,
+            brand: it.brand || "",
+            unit: (it.unit || "").toUpperCase() === "PCS" ? "PCS" : "KG",
+            kg: String(it.quantity || ""),
+            rate: String(it.unit_price || ""),
+            amount: it.total_amount || 0,
+          };
+        })
+      );
+    } else if (bill.bill_category === "rod" && bill.rod_details) {
+      setRodItems([
+        {
+          id: "r-edit-1",
+          size: bill.rod_details.rod_size || "10mm",
+          brand: "",
+          unit: "KG",
+          kg: String(bill.rod_details.qty_kg || ""),
+          rate: String(bill.rod_details.rate_per_kg || ""),
+          amount: bill.rod_details.amount || 0,
+        },
+      ]);
+    } else {
+      const activeS = sList.filter((s) => s.isActive);
+      setRodItems([
+        {
+          id: "r-1",
+          size: activeS[0]?.size || "10mm",
+          brand: "",
+          unit: "KG",
+          kg: "",
+          rate: activeS[0]?.defaultRate ? String(activeS[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
+    }
+
+    const nextDailyByCat = createInitialDailyItemsByCategory();
+    const otherBucket: Record<OtherBillCategory, DailyItemInput[]> = {
+      mix: [],
+      daily: [],
+      plumbing: [],
+      hardware: [],
+      paints: [],
+      machinery: [],
+      ceramic: [],
+    };
+    for (const it of goodsItems) {
+      if (it.item_category === "cement" || it.item_category === "rod") continue;
+      const targetCat: OtherBillCategory = OTHER_BILL_CATEGORIES.includes(
+        it.item_category as OtherBillCategory
+      )
+        ? (it.item_category as OtherBillCategory)
+        : OTHER_BILL_CATEGORIES.includes(bill.bill_category as OtherBillCategory)
+        ? (bill.bill_category as OtherBillCategory)
+        : "mix";
+      otherBucket[targetCat].push({
+        name: it.item_name || "",
+        brand: it.brand || "",
+        unit: it.unit || "Pcs",
+        qty: it.quantity ?? "",
+        rate: it.unit_price ?? "",
+        amount: it.total_amount || 0,
+      });
+    }
+    for (const catKey of OTHER_BILL_CATEGORIES) {
+      if (otherBucket[catKey].length > 0) {
+        nextDailyByCat[catKey] = otherBucket[catKey];
       }
     }
+    setDailyItemsByCategory(nextDailyByCat);
   };
 
   useEffect(() => {
@@ -698,25 +855,138 @@ export default function CreateBillPage() {
   const totalRodKg = rodItems.filter((it) => it.unit === "KG").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
   const totalRodPcs = rodItems.filter((it) => it.unit === "PCS").reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
 
-  const dailyTotal = dailyItems.reduce((acc, it) => acc + (it.amount || 0), 0);
+  const otherCategoryTotals = useMemo(() => {
+    const totals = {} as Record<OtherBillCategory, number>;
+    for (const catKey of OTHER_BILL_CATEGORIES) {
+      totals[catKey] = round2(
+        (dailyItemsByCategory[catKey] || []).reduce(
+          (acc, it) => acc + (Number(it.amount) || 0),
+          0
+        )
+      );
+    }
+    return totals;
+  }, [dailyItemsByCategory]);
+
+  const dailyTotal = otherCategoryTotals[activeOtherCategory] || 0;
   const totalDailyQty = dailyItems.reduce((acc, it) => acc + (parseFloat(it.qty as any) || 0), 0);
 
-  const goodsSubtotal = category === "cement" ? cementTotal : category === "rod" ? rodTotal : dailyTotal;
+  const categoryTotalsMap = useMemo(
+    () => ({
+      ...otherCategoryTotals,
+      cement: round2(cementTotal),
+      rod: round2(rodTotal),
+    }),
+    [otherCategoryTotals, cementTotal, rodTotal]
+  );
+
   const loadingQtyNum = parseFloat(labourLoadingQty) || 0;
   const loadingRateNum = parseFloat(labourLoadingRate) || 0;
-  const loadingTotal = loadingQtyNum * loadingRateNum;
+  const loadingTotal = round2(loadingQtyNum * loadingRateNum);
 
   const unloadingQtyNum = parseFloat(labourUnloadingQty) || 0;
   const unloadingRateNum = parseFloat(labourUnloadingRate) || 0;
-  const unloadingTotal = unloadingQtyNum * unloadingRateNum;
+  const unloadingTotal = round2(unloadingQtyNum * unloadingRateNum);
 
   const extraLoadQtyNum = parseFloat(labourExtraLoadQty) || 0;
   const extraLoadRateNum = parseFloat(labourExtraLoadRate) || 0;
-  const extraLoadTotal = extraLoadQtyNum * extraLoadRateNum;
+  const extraLoadTotal = round2(extraLoadQtyNum * extraLoadRateNum);
 
-  const labourVal = loadingTotal + unloadingTotal + extraLoadTotal;
-  const transportVal = parseFloat(transportCost) || 0;
-  const currentTotal = goodsSubtotal + labourVal + transportVal;
+  const staffStockQtyNum = parseFloat(labourStaffStockQty) || 0;
+  const staffStockRateNum = parseFloat(labourStaffStockRate) || 0;
+  const staffStockTotal = round2(staffStockQtyNum * staffStockRateNum);
+
+  const labourVal = round2(loadingTotal + unloadingTotal + extraLoadTotal);
+  const transportVal = round2(parseFloat(transportCost) || 0);
+
+  const billTotals = useMemo(
+    () =>
+      calculateSalesBillTotals({
+        categoryTotals: categoryTotalsMap,
+        labourLoading: loadingTotal,
+        labourUnloading: unloadingTotal,
+        labourExtraLoad: extraLoadTotal,
+        staffStockCharges: staffStockTotal,
+        transportCharges: transportVal,
+        dynamicDiscounts: dynamicDiscounts.map((d) => ({
+          id: d.id,
+          label: d.label,
+          type: d.type,
+          value: parseFloat(d.value) || 0,
+          isActive: d.value.trim() !== "",
+        })),
+        enableRoundOff,
+      }),
+    [
+      categoryTotalsMap,
+      loadingTotal,
+      unloadingTotal,
+      extraLoadTotal,
+      staffStockTotal,
+      transportVal,
+      dynamicDiscounts,
+      enableRoundOff,
+    ]
+  );
+
+  const goodsSubtotal = billTotals.all_categories_goods_total;
+  const categoriesSubtotal = billTotals.categories_subtotal;
+  const appliedDynamicDiscounts = billTotals.applied_discounts;
+  const totalDynamicDiscount = billTotals.total_dynamic_discount;
+  const remainingAfterDiscounts = billTotals.remaining_after_discounts;
+  const grandTotalBeforeRoundOff = billTotals.grand_total_before_round_off;
+  const roundOffAmount = billTotals.round_off_amount;
+  const currentTotal = billTotals.final_invoice_total;
+
+  const activeCategoryBreakdown = useMemo(
+    () =>
+      BILL_CATEGORIES.map((c) => ({
+        id: c.id,
+        label: c.shortLabel,
+        prefix: c.prefix,
+        amount: categoryTotalsMap[c.id] || 0,
+      })).filter((c) => c.amount > 0),
+    [categoryTotalsMap]
+  );
+
+  const handleAddDynamicDiscount = (type: DynamicDiscountType = "percent") => {
+    const nextIdx = dynamicDiscounts.length + 1;
+    const label =
+      type === "percent"
+        ? `Discount #${nextIdx} (%)`
+        : type === "target"
+        ? `Target Balance #${nextIdx}`
+        : `Flat Discount #${nextIdx} (₹)`;
+    setDynamicDiscounts((prev) => [
+      ...prev,
+      {
+        id: `disc-${Date.now()}-${nextIdx}`,
+        label,
+        type,
+        value: "",
+      },
+    ]);
+  };
+
+  const handleUpdateDynamicDiscount = (
+    id: string,
+    field: "label" | "type" | "value",
+    value: string
+  ) => {
+    setDynamicDiscounts((prev) =>
+      prev.map((row) => {
+        if (row.id !== id) return row;
+        if (field === "type") {
+          return { ...row, type: value as DynamicDiscountType };
+        }
+        return { ...row, [field]: value };
+      })
+    );
+  };
+
+  const handleRemoveDynamicDiscount = (id: string) => {
+    setDynamicDiscounts((prev) => prev.filter((row) => row.id !== id));
+  };
 
   const labourChargeRows = [
     {
@@ -745,6 +1015,15 @@ export default function CreateBillPage() {
       setQty: setLabourExtraLoadQty,
       setRate: setLabourExtraLoadRate,
       total: extraLoadTotal,
+    },
+    {
+      key: "staff_stock",
+      label: "Staff & Stock Charges",
+      qty: labourStaffStockQty,
+      rate: labourStaffStockRate,
+      setQty: setLabourStaffStockQty,
+      setRate: setLabourStaffStockRate,
+      total: staffStockTotal,
     },
   ];
 
@@ -1038,7 +1317,7 @@ export default function CreateBillPage() {
       rate: activeS[0]?.defaultRate ? String(activeS[0].defaultRate) : "",
       amount: 0
     }]);
-    setDailyItems([{ name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }]);
+    setDailyItemsByCategory(createInitialDailyItemsByCategory());
     setActiveDailyRowIdx(0);
     setFocusedDailyRowIdx(null);
     setSaveSyncStatus(null);
@@ -1048,7 +1327,11 @@ export default function CreateBillPage() {
     setLabourUnloadingRate("");
     setLabourExtraLoadQty("");
     setLabourExtraLoadRate("");
+    setLabourStaffStockQty("");
+    setLabourStaffStockRate("");
     setTransportCost("");
+    setDynamicDiscounts([]);
+    setEnableRoundOff(true);
     setNotes("");
     setSuccessBill(null);
     router.replace("/sales/new");
@@ -1064,8 +1347,8 @@ export default function CreateBillPage() {
     const cust = customers.find(c => c.id === selectedCustomerId);
     if (!cust) return;
 
-    if (goodsSubtotal <= 0 && currentTotal <= 0) {
-      alert("Invoice total must be greater than zero. Please enter valid quantity and rate.");
+    if (categoriesSubtotal <= 0) {
+      alert("Invoice subtotal must be greater than zero. Please enter valid quantity and rate.");
       return;
     }
 
@@ -1081,20 +1364,45 @@ export default function CreateBillPage() {
     let rod_details = undefined;
     let daily_details = undefined;
 
-    if (category === "cement") {
-      const validCementItems = cementItems.filter(it => (parseFloat(it.bags) || 0) > 0 || (it.amount || 0) > 0);
-      if (validCementItems.length === 0) {
-        alert("Please enter quantity and rate for at least one cement item.");
-        return;
+    const validCementItems = cementItems.filter(
+      (it) => (parseFloat(it.bags) || 0) > 0 || (it.amount || 0) > 0
+    );
+    const validRodItems = rodItems.filter(
+      (it) => (parseFloat(it.kg) || 0) > 0 || (it.amount || 0) > 0
+    );
+    const validOtherByCat: Array<{ catId: OtherBillCategory; rows: DailyItemInput[] }> = [];
+    for (const catKey of OTHER_BILL_CATEGORIES) {
+      const validRows = (dailyItemsByCategory[catKey] || []).filter(
+        (it) => it.name.trim() || (it.amount || 0) > 0
+      );
+      if (validRows.length > 0) {
+        validOtherByCat.push({ catId: catKey, rows: validRows });
       }
+    }
 
-      for (let idx = 0; idx < validCementItems.length; idx++) {
-        const it = validCementItems[idx];
+    if (
+      validCementItems.length === 0 &&
+      validRodItems.length === 0 &&
+      validOtherByCat.length === 0 &&
+      labourVal <= 0 &&
+      staffStockTotal <= 0 &&
+      transportVal <= 0
+    ) {
+      alert("Please enter quantity and rate for at least one bill item.");
+      return;
+    }
+
+    const tsBase = Date.now();
+    let itemSeq = 0;
+
+    if (validCementItems.length > 0) {
+      for (const it of validCementItems) {
+        itemSeq += 1;
         const bags = parseFloat(it.bags) || 0;
         const rate = parseFloat(it.rate) || 0;
-        const amt = bags * rate;
+        const amt = round2(bags * rate);
         items.push({
-          id: `item-${Date.now()}-${idx + 1}`,
+          id: `item-${tsBase}-${itemSeq}`,
           bill_id: "",
           item_name: `${it.brand} Cement`,
           brand: it.brand,
@@ -1102,37 +1410,34 @@ export default function CreateBillPage() {
           quantity: bags,
           unit: "BAGS",
           unit_price: rate,
-          total_amount: amt
+          total_amount: amt,
         });
       }
 
       const totalBags = validCementItems.reduce((acc, it) => acc + (parseFloat(it.bags) || 0), 0);
-      const totalAmt = validCementItems.reduce((acc, it) => acc + (it.amount || 0), 0);
+      const totalAmt = round2(validCementItems.reduce((acc, it) => acc + (it.amount || 0), 0));
       const avgRate = totalBags > 0 ? Number((totalAmt / totalBags).toFixed(2)) : 0;
 
       cement_details = {
-        cement_type: validCementItems.length === 1 
-          ? validCementItems[0].brand 
-          : validCementItems.map(it => `${it.brand} (${it.bags})`).join(", "),
+        cement_type:
+          validCementItems.length === 1
+            ? validCementItems[0].brand
+            : validCementItems.map((it) => `${it.brand} (${it.bags})`).join(", "),
         qty_bags: totalBags,
         unit_rate: avgRate,
         amount: totalAmt,
-        legacy_paid_flag: "NO" as const
+        legacy_paid_flag: "NO" as const,
       };
-    } else if (category === "rod") {
-      const validRodItems = rodItems.filter(it => (parseFloat(it.kg) || 0) > 0 || (it.amount || 0) > 0);
-      if (validRodItems.length === 0) {
-        alert("Please enter quantity and rate for at least one rod item.");
-        return;
-      }
+    }
 
-      for (let idx = 0; idx < validRodItems.length; idx++) {
-        const it = validRodItems[idx];
+    if (validRodItems.length > 0) {
+      for (const it of validRodItems) {
+        itemSeq += 1;
         const kg = parseFloat(it.kg) || 0;
         const rate = parseFloat(it.rate) || 0;
-        const amt = kg * rate;
+        const amt = round2(kg * rate);
         items.push({
-          id: `item-${Date.now()}-${idx + 1}`,
+          id: `item-${tsBase}-${itemSeq}`,
           bill_id: "",
           item_name: `TMT Steel Rod ${it.size}`,
           brand: (it.brand || "").trim() || undefined,
@@ -1140,45 +1445,57 @@ export default function CreateBillPage() {
           quantity: kg,
           unit: it.unit,
           unit_price: rate,
-          total_amount: amt
+          total_amount: amt,
         });
       }
 
       const totalKg = validRodItems.reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
-      const totalAmt = validRodItems.reduce((acc, it) => acc + (it.amount || 0), 0);
+      const totalAmt = round2(validRodItems.reduce((acc, it) => acc + (it.amount || 0), 0));
       const avgRate = totalKg > 0 ? Number((totalAmt / totalKg).toFixed(2)) : 0;
 
       rod_details = {
-        rod_size: validRodItems.length === 1 
-          ? validRodItems[0].size 
-          : validRodItems.map(it => `${it.size} (${it.kg}${it.unit === "PCS" ? "pcs" : "kg"})`).join(", "),
+        rod_size:
+          validRodItems.length === 1
+            ? validRodItems[0].size
+            : validRodItems
+                .map((it) => `${it.size} (${it.kg}${it.unit === "PCS" ? "pcs" : "kg"})`)
+                .join(", "),
         qty_kg: totalKg,
         rate_per_kg: avgRate,
-        amount: totalAmt
-      };
-    } else {
-      const validItems = dailyItems.filter(it => it.name.trim() || it.amount > 0);
-      items = validItems.map((it, idx) => ({
-        id: `item-${Date.now()}-${idx+1}`,
-        bill_id: "",
-        item_name: it.name || `${getCategoryConfig(category).shortLabel} Item`,
-        brand: (it.brand || "").trim() || undefined,
-        item_category: category,
-        quantity: parseFloat(it.qty as any) || 1,
-        unit: it.unit || "Pcs",
-        unit_price: parseFloat(it.rate as any) || 0,
-        total_amount: it.amount
-      }));
-      daily_details = {
-        item_type: category.toUpperCase(),
-        amount: dailyTotal
+        amount: totalAmt,
       };
     }
 
-    // Add Structured Labour Charges items if entered (hide ₹0 entries)
+    if (validOtherByCat.length > 0) {
+      let otherTotalAmt = 0;
+      for (const group of validOtherByCat) {
+        for (const it of group.rows) {
+          itemSeq += 1;
+          const lineAmt = round2(Number(it.amount) || 0);
+          otherTotalAmt = round2(otherTotalAmt + lineAmt);
+          items.push({
+            id: `item-${tsBase}-${itemSeq}`,
+            bill_id: "",
+            item_name: it.name || `${getCategoryConfig(group.catId).shortLabel} Item`,
+            brand: (it.brand || "").trim() || undefined,
+            item_category: group.catId,
+            quantity: parseFloat(it.qty as any) || 1,
+            unit: it.unit || "Pcs",
+            unit_price: parseFloat(it.rate as any) || 0,
+            total_amount: lineAmt,
+          });
+        }
+      }
+      daily_details = {
+        item_type: category.toUpperCase(),
+        amount: otherTotalAmt,
+      };
+    }
+
+    // Add Structured Labour & Staff/Stock Charges items if entered (hide ₹0 entries)
     if (loadingTotal > 0) {
       items.push({
-        id: `item-${Date.now()}-labour-loading`,
+        id: `item-${tsBase}-labour-loading`,
         bill_id: "",
         item_name: "Labour Loading",
         item_category: category,
@@ -1190,7 +1507,7 @@ export default function CreateBillPage() {
     }
     if (unloadingTotal > 0) {
       items.push({
-        id: `item-${Date.now()}-labour-unloading`,
+        id: `item-${tsBase}-labour-unloading`,
         bill_id: "",
         item_name: "Labour Unloading",
         item_category: category,
@@ -1202,7 +1519,7 @@ export default function CreateBillPage() {
     }
     if (extraLoadTotal > 0) {
       items.push({
-        id: `item-${Date.now()}-labour-extra`,
+        id: `item-${tsBase}-labour-extra`,
         bill_id: "",
         item_name: "Labour Extra Load",
         item_category: category,
@@ -1212,13 +1529,26 @@ export default function CreateBillPage() {
         total_amount: extraLoadTotal,
       });
     }
+    if (staffStockTotal > 0) {
+      items.push({
+        id: `item-${tsBase}-staff-stock`,
+        bill_id: "",
+        item_name: "Staff & Stock Charges",
+        item_category: category,
+        quantity: staffStockQtyNum,
+        unit: "SERVICE",
+        unit_price: staffStockRateNum,
+        total_amount: staffStockTotal,
+      });
+    }
 
     const labour_details =
-      labourVal > 0
+      labourVal > 0 || staffStockTotal > 0
         ? {
             loading: loadingTotal > 0 ? { qty: loadingQtyNum, rate: loadingRateNum, total: loadingTotal } : undefined,
             unloading: unloadingTotal > 0 ? { qty: unloadingQtyNum, rate: unloadingRateNum, total: unloadingTotal } : undefined,
             extra_load: extraLoadTotal > 0 ? { qty: extraLoadQtyNum, rate: extraLoadRateNum, total: extraLoadTotal } : undefined,
+            staff_stock: staffStockTotal > 0 ? { qty: staffStockQtyNum, rate: staffStockRateNum, total: staffStockTotal } : undefined,
             total_labour: labourVal,
           }
         : undefined;
@@ -1226,7 +1556,7 @@ export default function CreateBillPage() {
     // Add Transport Charges item if entered
     if (transportVal > 0) {
       items.push({
-        id: `item-${Date.now()}-transport`,
+        id: `item-${tsBase}-transport`,
         bill_id: "",
         item_name: "Transport Charge",
         item_category: category,
@@ -1250,10 +1580,17 @@ export default function CreateBillPage() {
             customer_id: cust.id,
             customer_name: cust.name,
             subtotal: goodsSubtotal,
+            categories_subtotal: categoriesSubtotal,
             labour_amount: labourVal,
+            staff_stock_amount: staffStockTotal,
             labour_details,
             transport_amount: transportVal,
-            discount_amount: editingBill.discount_amount || 0,
+            discount_amount: totalDynamicDiscount,
+            dynamic_discounts_json: billTotals.dynamic_discounts_json,
+            total_dynamic_discount: totalDynamicDiscount,
+            grand_total_before_round_off: grandTotalBeforeRoundOff,
+            round_off_amount: roundOffAmount,
+            final_invoice_total: currentTotal,
             tax_amount: editingBill.tax_amount || 0,
             total_amount: currentTotal,
             notes: notes.trim(),
@@ -1298,10 +1635,17 @@ export default function CreateBillPage() {
         customer_id: cust.id,
         customer_name: cust.name,
         subtotal: goodsSubtotal,
+        categories_subtotal: categoriesSubtotal,
         labour_amount: labourVal,
+        staff_stock_amount: staffStockTotal,
         labour_details,
         transport_amount: transportVal,
-        discount_amount: 0,
+        discount_amount: totalDynamicDiscount,
+        dynamic_discounts_json: billTotals.dynamic_discounts_json,
+        total_dynamic_discount: totalDynamicDiscount,
+        grand_total_before_round_off: grandTotalBeforeRoundOff,
+        round_off_amount: roundOffAmount,
+        final_invoice_total: currentTotal,
         tax_amount: 0,
         total_amount: currentTotal,
         payment_status: "unpaid",
@@ -1423,10 +1767,30 @@ export default function CreateBillPage() {
               (it) =>
                 it.unit !== "SERVICE" &&
                 !(it.item_name || "").toLowerCase().includes("labour") &&
+                !(it.item_name || "").toLowerCase().includes("staff & stock") &&
                 !(it.item_name || "").toLowerCase().includes("transport")
             );
             const shownItems = goodsList.length > 0 ? goodsList : successBill.items;
             const generatedAtDisplay = formatGeneratedTimestamp(successBill.created_at);
+            const successAppliedDiscounts = parseDynamicDiscountsJson(
+              successBill.dynamic_discounts_json
+            );
+            const successCategoriesSubtotal =
+              successBill.categories_subtotal ??
+              round2(
+                (successBill.subtotal || 0) +
+                  (successBill.labour_amount || 0) +
+                  (successBill.staff_stock_amount || 0) +
+                  (successBill.transport_amount || 0)
+              );
+            const successDiscount =
+              successBill.total_dynamic_discount ?? successBill.discount_amount ?? 0;
+            const successBeforeRoundOff =
+              successBill.grand_total_before_round_off ??
+              Math.max(0, round2(successCategoriesSubtotal - successDiscount));
+            const successRoundOff = successBill.round_off_amount ?? 0;
+            const successFinalTotal =
+              successBill.final_invoice_total ?? successBill.total_amount;
             return (
               <div className="max-w-xl mx-auto rounded-xl bg-slate-50 border border-slate-200 text-xs text-left overflow-hidden">
                 {/* Bill Metadata Header: Customer, Bill No, Bill Date & Generated On */}
@@ -1541,6 +1905,16 @@ export default function CreateBillPage() {
                           </span>
                         </div>
                       ) : null}
+                      {successBill.labour_details.staff_stock?.total ? (
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>
+                            Staff &amp; Stock ({successBill.labour_details.staff_stock.qty} &times; ₹{successBill.labour_details.staff_stock.rate})
+                          </span>
+                          <span className="font-semibold text-slate-800 font-mono tabular-nums">
+                            +{formatCurrency(successBill.labour_details.staff_stock.total)}
+                          </span>
+                        </div>
+                      ) : null}
                     </>
                   ) : successBill.labour_amount ? (
                     <div className="flex items-center justify-between text-slate-600">
@@ -1558,10 +1932,50 @@ export default function CreateBillPage() {
                       </span>
                     </div>
                   ) : null}
+                  <div className="flex items-center justify-between text-slate-700 font-semibold pt-1.5 border-t border-slate-100">
+                    <span>Sum of All 9 Categories</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(successCategoriesSubtotal)}
+                    </span>
+                  </div>
+                  {successAppliedDiscounts.length > 0 ? (
+                    successAppliedDiscounts.map((disc) => (
+                      <div key={disc.id} className="flex items-center justify-between text-emerald-700 text-[11px]">
+                        <span>
+                          {disc.label} ({disc.type === "percent" ? `${disc.value}%` : disc.type === "target" ? `Target ${formatCurrency(disc.value)}` : "Flat"} · Left {formatCurrency(disc.remaining_after)})
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums">
+                          -{formatCurrency(disc.applied_amount)}
+                        </span>
+                      </div>
+                    ))
+                  ) : successDiscount > 0 ? (
+                    <div className="flex items-center justify-between text-emerald-700">
+                      <span>Dynamic Discount</span>
+                      <span className="font-mono font-semibold tabular-nums">
+                        -{formatCurrency(successDiscount)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="flex items-center justify-between text-slate-700 font-semibold">
+                    <span>Grand Total (Before Round Off)</span>
+                    <span className="font-mono tabular-nums">
+                      {formatCurrency(successBeforeRoundOff)}
+                    </span>
+                  </div>
+                  {successRoundOff !== 0 && (
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>Round Off Amount</span>
+                      <span className="font-mono tabular-nums">
+                        {successRoundOff > 0 ? "+" : ""}
+                        {formatCurrency(successRoundOff)}
+                      </span>
+                    </div>
+                  )}
                   <div className="pt-2 border-t border-dashed border-slate-200 flex items-center justify-between text-sm font-black text-slate-900">
-                    <span>Grand Total</span>
+                    <span>Final Payable Total</span>
                     <span className="font-mono tabular-nums text-emerald-700">
-                      {formatCurrency(successBill.total_amount)}
+                      {formatCurrency(successFinalTotal)}
                     </span>
                   </div>
                 </div>
@@ -1612,6 +2026,7 @@ export default function CreateBillPage() {
                 {BILL_CATEGORIES.map((c) => {
                   const Icon = CATEGORY_ICONS[c.id] || Layers;
                   const isActive = category === c.id;
+                  const catAmt = categoryTotalsMap[c.id] || 0;
                   return (
                     <button
                       type="button"
@@ -1620,11 +2035,24 @@ export default function CreateBillPage() {
                       className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
                         isActive
                           ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                          : catAmt > 0
+                          ? "bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100"
                           : "bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
                       }`}
                     >
-                      <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : "text-slate-500"}`} />
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-white" : catAmt > 0 ? "text-emerald-600" : "text-slate-500"}`} />
                       <span>{c.label}</span>
+                      {catAmt > 0 && (
+                        <span
+                          className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold ${
+                            isActive
+                              ? "bg-white/20 text-white"
+                              : "bg-emerald-600 text-white"
+                          }`}
+                        >
+                          {formatCurrency(catAmt)}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -3113,39 +3541,256 @@ export default function CreateBillPage() {
                 </div>
               </div>
 
-              {/* RIGHT SIDE (~38% on lg+): Breakdown + Grand Total + Save/Cancel */}
-              <div className="rounded-xl bg-blue-50/60 border border-blue-200/80 p-4 space-y-3">
+              {/* RIGHT SIDE (~38% on lg+): Sequential Totals, Dynamic Discounts, Round Off & Final Payable */}
+              <div
+                data-testid="bill-summary-panel"
+                className="rounded-xl bg-blue-50/60 border border-blue-200/80 p-4 space-y-3"
+              >
                 {!selectedCustomerId && (
                   <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold">
                     ⚠️ Select customer to enable posting
                   </div>
                 )}
-                {selectedCustomerId && goodsSubtotal <= 0 && (
+                {selectedCustomerId && categoriesSubtotal <= 0 && (
                   <div className="p-2.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-600 font-medium">
                     Enter quantity &amp; unit rate to calculate total
                   </div>
                 )}
 
-                <dl className="space-y-1.5 text-xs">
+                {/* 1. Sum of All 9 Categories */}
+                <div className="rounded-lg bg-white/90 border border-blue-200/70 p-3 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-800">Sum of All 9 Categories</span>
+                    <span
+                      data-testid="summary-categories-subtotal"
+                      className="font-black text-slate-900 font-mono tabular-nums"
+                    >
+                      {formatCurrency(categoriesSubtotal)}
+                    </span>
+                  </div>
+
+                  {(activeCategoryBreakdown.length > 0 || labourVal > 0 || staffStockTotal > 0 || transportVal > 0) && (
+                    <div className="pt-1.5 border-t border-slate-100 space-y-1 text-[11px] text-slate-600">
+                      {activeCategoryBreakdown.map((cat) => (
+                        <div key={cat.id} className="flex items-center justify-between">
+                          <span className="truncate">
+                            {cat.label} <span className="text-slate-400">({cat.prefix})</span>
+                          </span>
+                          <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                            {formatCurrency(cat.amount)}
+                          </span>
+                        </div>
+                      ))}
+                      {labourVal > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span>Labour Charges (Load/Unload/Extra)</span>
+                          <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                            +{formatCurrency(labourVal)}
+                          </span>
+                        </div>
+                      )}
+                      {staffStockTotal > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span>Staff &amp; Stock Charges</span>
+                          <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                            +{formatCurrency(staffStockTotal)}
+                          </span>
+                        </div>
+                      )}
+                      {transportVal > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span>Transport Charge</span>
+                          <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                            +{formatCurrency(transportVal)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Dynamic Discounts (Sequential on Remaining Left Amount) */}
+                <div className="rounded-lg bg-white/90 border border-blue-200/70 p-3 space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="font-bold text-slate-800">Dynamic Discounts</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAddDynamicDiscount("percent")}
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-colors"
+                        title="Add percentage (%) discount on remaining amount"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>%</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddDynamicDiscount("flat")}
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold transition-colors"
+                        title="Add flat rupee (₹) discount on remaining amount"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>₹</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAddDynamicDiscount("target")}
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-bold transition-colors"
+                        title="Set target remaining balance after adjustment"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Target</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {dynamicDiscounts.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      No dynamic discounts added. Click <strong className="text-slate-600">+ %</strong>,{" "}
+                      <strong className="text-slate-600">+ ₹</strong>, or{" "}
+                      <strong className="text-slate-600">+ Target</strong> to apply sequentially on remaining balance.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {dynamicDiscounts.map((row, idx) => {
+                        const applied = appliedDynamicDiscounts[idx];
+                        return (
+                          <div
+                            key={row.id}
+                            className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1.5"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={row.label}
+                                onChange={(e) =>
+                                  handleUpdateDynamicDiscount(row.id, "label", e.target.value)
+                                }
+                                placeholder={`Discount #${idx + 1}`}
+                                aria-label={`Discount ${idx + 1} label`}
+                                className="flex-1 min-w-0 h-7 px-2 text-[11px] rounded border border-slate-200 bg-white font-semibold text-slate-800 focus:outline-none focus:border-blue-500"
+                              />
+                              <select
+                                value={row.type}
+                                onChange={(e) =>
+                                  handleUpdateDynamicDiscount(row.id, "type", e.target.value)
+                                }
+                                aria-label={`Discount ${idx + 1} type`}
+                                className="h-7 px-1.5 text-[11px] rounded border border-slate-200 bg-white font-bold text-slate-700 focus:outline-none focus:border-blue-500"
+                              >
+                                <option value="percent">% Off</option>
+                                <option value="flat">₹ Flat</option>
+                                <option value="target">Target ₹</option>
+                              </select>
+                              <input
+                                type="number"
+                                min="0"
+                                max={row.type === "percent" ? "100" : undefined}
+                                step="any"
+                                value={row.value}
+                                onChange={(e) =>
+                                  handleUpdateDynamicDiscount(row.id, "value", e.target.value)
+                                }
+                                placeholder={
+                                  row.type === "percent"
+                                    ? "%"
+                                    : row.type === "target"
+                                    ? "Target ₹"
+                                    : "₹"
+                                }
+                                aria-label={`Discount ${idx + 1} value`}
+                                className="w-20 h-7 px-2 text-[11px] rounded border border-slate-200 bg-white text-right font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveDynamicDiscount(row.id)}
+                                className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
+                                title="Remove discount"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            {applied && (
+                              <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
+                                <span className="text-slate-500">
+                                  On {formatCurrency(applied.base_before)} → Left:{" "}
+                                  <strong className="text-slate-800">
+                                    {formatCurrency(applied.remaining_after)}
+                                  </strong>
+                                </span>
+                                <span className="font-bold text-emerald-700">
+                                  -{formatCurrency(applied.applied_amount)}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <div className="pt-1 border-t border-slate-200/80 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between text-emerald-700 font-bold">
+                          <span>Total Dynamic Discount</span>
+                          <span data-testid="summary-total-discount" className="font-mono tabular-nums">
+                            -{formatCurrency(totalDynamicDiscount)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-slate-600">
+                          <span>Remaining Left Amount</span>
+                          <span data-testid="summary-remaining-left" className="font-mono font-semibold text-slate-800 tabular-nums">
+                            {formatCurrency(remainingAfterDiscounts)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Grand Total (Before Round Off) & 4. Round Off Amount */}
+                <dl className="space-y-1.5 text-xs px-0.5">
                   <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Items Subtotal:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">{formatCurrency(goodsSubtotal)}</dd>
+                    <dt className="text-slate-700 font-semibold">Grand Total (Before Round Off):</dt>
+                    <dd
+                      data-testid="summary-before-roundoff"
+                      className="font-bold text-slate-900 font-mono tabular-nums"
+                    >
+                      {formatCurrency(grandTotalBeforeRoundOff)}
+                    </dd>
                   </div>
                   <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Total Labour Charges:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">{formatCurrency(labourVal)}</dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Transport Charge:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">{formatCurrency(transportVal)}</dd>
+                    <dt className="text-slate-600 font-medium flex items-center gap-1.5">
+                      <span>Round Off Amount:</span>
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={enableRoundOff}
+                          onChange={(e) => setEnableRoundOff(e.target.checked)}
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span>Auto ₹1</span>
+                      </label>
+                    </dt>
+                    <dd
+                      data-testid="summary-roundoff-amount"
+                      className="font-bold text-slate-800 font-mono tabular-nums"
+                    >
+                      {roundOffAmount > 0 ? "+" : ""}
+                      {formatCurrency(roundOffAmount)}
+                    </dd>
                   </div>
                 </dl>
 
+                {/* 5. Final Payable Total */}
                 <div className="pt-2.5 border-t border-blue-200/80 space-y-0.5">
                   <div className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wider">
-                    Grand Total
+                    Final Payable Total
                   </div>
-                  <div className="text-2xl font-black text-[#14243A] font-mono tracking-tight">
+                  <div
+                    data-testid="summary-final-payable-total"
+                    className="text-2xl font-black text-[#14243A] font-mono tracking-tight tabular-nums"
+                  >
                     {formatCurrency(currentTotal)}
                   </div>
                 </div>
@@ -3159,7 +3804,7 @@ export default function CreateBillPage() {
                   </Link>
                   <button
                     type="submit"
-                    disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0 || isSavingBill}
+                    disabled={!selectedCustomerId || categoriesSubtotal <= 0 || isSavingBill}
                     className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
                   >
                     {isSavingBill ? (

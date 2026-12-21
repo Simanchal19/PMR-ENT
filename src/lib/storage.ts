@@ -5289,7 +5289,7 @@ export function reconcileInfluencerRecommendations(allBills?: Bill[]): Influence
     if (!bill.influencer_id) continue;
     const prev = totalsById.get(bill.influencer_id) || { amount: 0, count: 0 };
     const attributed = Math.round(
-      ((bill.attributed_amount ?? bill.total_amount) || 0) * 100
+      ((bill.final_invoice_total ?? bill.attributed_amount ?? bill.total_amount) || 0) * 100
     ) / 100;
     prev.amount = Math.round((prev.amount + attributed) * 100) / 100;
     prev.count += 1;

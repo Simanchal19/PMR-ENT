@@ -33,6 +33,7 @@ export default function InvoicePrintLayout({
     (it) =>
       it.unit !== "SERVICE" &&
       !(it.item_name || "").toLowerCase().includes("labour") &&
+      !(it.item_name || "").toLowerCase().includes("staff & stock") &&
       !(it.item_name || "").toLowerCase().includes("transport")
   );
   const displayItems =

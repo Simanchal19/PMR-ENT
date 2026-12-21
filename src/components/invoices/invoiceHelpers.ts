@@ -1,5 +1,6 @@
-import { Bill } from "@/lib/types";
+import { AppliedDynamicDiscount, Bill } from "@/lib/types";
 import type { BillSettlementInfo } from "@/lib/storage";
+import { parseDynamicDiscountsJson } from "@/lib/billCalculations";
 
 const ONES = [
   "",
@@ -99,11 +100,16 @@ export function formatQuantityValue(qty: number | null | undefined): string {
 
 export interface InvoiceFinancialSummary {
   goodsSubtotal: number;
+  categoriesSubtotal: number;
   discountAmount: number;
+  appliedDiscounts: AppliedDynamicDiscount[];
+  grandTotalBeforeRoundOff: number;
   labourTotal: number;
   labourLoading?: { qty: number; rate: number; total: number };
   labourUnloading?: { qty: number; rate: number; total: number };
   labourExtraLoad?: { qty: number; rate: number; total: number };
+  labourStaffStock?: { qty: number; rate: number; total: number };
+  staffStockAmount: number;
   transportAmount: number;
   taxableAmount: number;
   taxAmount: number;
@@ -125,6 +131,7 @@ export function computeInvoiceSummary(
     (it) =>
       it.unit !== "SERVICE" &&
       !(it.item_name || "").toLowerCase().includes("labour") &&
+      !(it.item_name || "").toLowerCase().includes("staff & stock") &&
       !(it.item_name || "").toLowerCase().includes("transport")
   );
   const itemsSum = goodsItems.reduce((acc, it) => acc + (Number(it.total_amount) || 0), 0);
@@ -141,30 +148,55 @@ export function computeInvoiceSummary(
     bill.labour_details?.extra_load && bill.labour_details.extra_load.total > 0
       ? bill.labour_details.extra_load
       : undefined;
+  const labourStaffStock =
+    bill.labour_details?.staff_stock && bill.labour_details.staff_stock.total > 0
+      ? bill.labour_details.staff_stock
+      : undefined;
 
   const labourTotal = Number(
     bill.labour_amount ?? bill.labour_details?.total_labour ?? 0
   );
+  const staffStockAmount = Number(
+    bill.staff_stock_amount ?? bill.labour_details?.staff_stock?.total ?? 0
+  );
   const transportAmount = Number(bill.transport_amount) || 0;
-  const discountAmount = Number(bill.discount_amount) || 0;
+  const appliedDiscounts = parseDynamicDiscountsJson(bill.dynamic_discounts_json);
+  const discountAmount = Number(
+    bill.total_dynamic_discount ?? bill.discount_amount ?? 0
+  );
   const taxAmount = Number(bill.tax_amount) || 0;
-  const grandTotal = Number(bill.total_amount) || 0;
+  const grandTotal = Number(bill.final_invoice_total ?? bill.total_amount) || 0;
 
   const goodsSubtotal =
     Number(bill.subtotal) > 0
       ? Number(bill.subtotal)
       : itemsSum > 0
       ? itemsSum
-      : Math.max(0, grandTotal - labourTotal - transportAmount - taxAmount + discountAmount);
+      : Math.max(0, grandTotal - labourTotal - staffStockAmount - transportAmount - taxAmount + discountAmount);
+
+  const categoriesSubtotal =
+    bill.categories_subtotal !== undefined
+      ? Number(bill.categories_subtotal)
+      : Math.round((goodsSubtotal + labourTotal + staffStockAmount + transportAmount) * 100) / 100;
 
   const taxableAmount = Math.max(
     0,
-    goodsSubtotal - discountAmount + labourTotal + transportAmount
+    categoriesSubtotal - discountAmount
   );
+
+  const grandTotalBeforeRoundOff =
+    bill.grand_total_before_round_off !== undefined
+      ? Number(bill.grand_total_before_round_off)
+      : Math.max(0, Math.round((taxableAmount + taxAmount) * 100) / 100);
 
   const computedTotal = taxableAmount + taxAmount;
   const rawRoundOff = Math.round((grandTotal - computedTotal) * 100) / 100;
-  const roundOff = Math.abs(rawRoundOff) >= 0.01 && Math.abs(rawRoundOff) <= 1 ? rawRoundOff : 0;
+  const roundOff =
+    bill.round_off_amount !== undefined
+      ? Number(bill.round_off_amount)
+      : Math.abs(rawRoundOff) >= 0.01 && Math.abs(rawRoundOff) <= 1
+      ? rawRoundOff
+      : 0;
 
   const isLegacyPaid = bill.payment_status === "legacy_paid_yes";
   const amountPaid = settlement
@@ -194,11 +226,16 @@ export function computeInvoiceSummary(
 
   return {
     goodsSubtotal,
+    categoriesSubtotal,
     discountAmount,
+    appliedDiscounts,
+    grandTotalBeforeRoundOff,
     labourTotal,
     labourLoading,
     labourUnloading,
     labourExtraLoad,
+    labourStaffStock,
+    staffStockAmount,
     transportAmount,
     taxableAmount,
     taxAmount,
