@@ -2392,27 +2392,25 @@ export default function CreateBillPage() {
               )}
             </div>
 
-            {/* Active Item Entry Section — Dense Table Layout */}
+            {/* Active Item Entry Section — Compact Dense Table Layout */}
             {category === "cement" && (
               <div className="bg-white rounded-2xl border border-emerald-200 shadow-2xs overflow-hidden">
-                <div className="px-4 py-3 bg-emerald-50/60 border-b border-emerald-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-emerald-950 uppercase tracking-wider">
-                        Cement Specifications (Manual Entry)
-                      </span>
-                      <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
-                        {cementItems.length} {cementItems.length === 1 ? "Brand" : "Brands"}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-emerald-700/80 mt-0.5">
-                      {getCategoryConfig("cement").desc} · Press Enter on Rate to add next row
-                    </p>
+                <div className="px-3.5 py-2 bg-emerald-50/60 border-b border-emerald-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="text-xs font-bold text-emerald-950 uppercase tracking-wider">
+                      Cement Specifications (Manual Entry)
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                      {cementItems.length} {cementItems.length === 1 ? "Brand" : "Brands"}
+                    </span>
+                    <span className="hidden md:inline text-[11px] text-emerald-700/80">
+                      · {getCategoryConfig("cement").desc} · Enter on Rate adds row
+                    </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       data-testid="create-bill-number-badge"
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900 bg-white border border-emerald-200 px-2.5 py-1 rounded-lg shadow-2xs"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900 bg-white border border-emerald-200 px-2 py-0.5 rounded-lg shadow-2xs"
                     >
                       <span className="text-[10px] uppercase tracking-wider text-emerald-600 font-semibold">Bill No:</span>
                       <span className="font-mono">{previewBillNumber}</span>
@@ -2421,7 +2419,7 @@ export default function CreateBillPage() {
                       <button
                         type="button"
                         onClick={() => setShowCementModal(true)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-lg transition-colors"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-100 hover:bg-emerald-200 px-2 py-0.5 rounded-lg transition-colors"
                         title="Admin: Edit, Add or Remove Cement Brands"
                       >
                         <Settings2 className="w-3 h-3" />
@@ -2435,17 +2433,17 @@ export default function CreateBillPage() {
                 {cementStockSummaryByBrand.length > 0 && (
                   <div
                     data-testid="cement-sales-stock-bar"
-                    className="px-4 py-2.5 bg-white border-b border-emerald-200/70 flex flex-wrap items-center justify-between gap-2"
+                    className="px-3.5 py-1.5 bg-white border-b border-emerald-200/70 flex flex-wrap items-center justify-between gap-1.5"
                   >
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                       Godown Stock Check
                     </span>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {cementStockSummaryByBrand.map((row) => (
                         <div key={row.key} className="inline-flex flex-wrap items-center gap-1.5">
                           <span
                             data-testid={`cement-avail-pill-${row.key}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold ${
                               row.available < 0
                                 ? "bg-rose-50 border-rose-300 text-rose-700"
                                 : row.available === 0
@@ -2460,7 +2458,7 @@ export default function CreateBillPage() {
                           </span>
                           <span
                             data-testid={`cement-remaining-pill-${row.key}`}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold ${
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold ${
                               row.remaining < 0
                                 ? "bg-rose-50 border-rose-300 text-rose-700"
                                 : row.remaining === 0
@@ -2484,11 +2482,11 @@ export default function CreateBillPage() {
                     <table className="w-full text-left text-xs table-fixed min-w-[540px]">
                       <thead className="bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
                         <tr>
-                          <th className="py-2.5 px-3 w-[5%] text-center whitespace-nowrap">#</th>
-                          <th className="py-2.5 px-3 w-[35%] whitespace-nowrap">Cement Brand <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[20%] text-center whitespace-nowrap">Quantity (Bags) <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[22%] text-right whitespace-nowrap">Unit Rate / Bag (₹) <span className="text-rose-500">*</span></th>
-                          <th className="py-2.5 px-3 w-[18%] text-right whitespace-nowrap">Item Total (₹)</th>
+                          <th className="py-1.5 px-2.5 w-[5%] text-center whitespace-nowrap">#</th>
+                          <th className="py-1.5 px-2.5 w-[35%] whitespace-nowrap">Cement Brand <span className="text-rose-500">*</span></th>
+                          <th className="py-1.5 px-2.5 w-[20%] text-center whitespace-nowrap">Quantity (Bags) <span className="text-rose-500">*</span></th>
+                          <th className="py-1.5 px-2.5 w-[22%] text-right whitespace-nowrap">Unit Rate / Bag (₹) <span className="text-rose-500">*</span></th>
+                          <th className="py-1.5 px-2.5 w-[18%] text-right whitespace-nowrap">Item Total (₹)</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -2496,13 +2494,13 @@ export default function CreateBillPage() {
                           const brandStats = cementStockLookup[(item.brand || "").trim().toUpperCase()];
                           return (
                           <tr key={item.id} className="hover:bg-emerald-50/20">
-                            <td className="py-2 px-3 text-center font-bold text-slate-500">{index + 1}</td>
-                            <td className="py-2 px-3">
+                            <td className="py-1.5 px-2.5 text-center font-bold text-slate-500">{index + 1}</td>
+                            <td className="py-1.5 px-2.5">
                               <select
                                 ref={(el) => { cementFirstRefs.current[index] = el; }}
                                 value={item.brand}
                                 onChange={(e) => handleCementItemChange(index, "brand", e.target.value)}
-                                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                                className="w-full h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                               >
                                 {cementBrands
                                   .filter((b) => b.isActive || b.name === item.brand)
@@ -2512,8 +2510,8 @@ export default function CreateBillPage() {
                                     </option>
                                   ))}
                               </select>
-                              {brandStats && (
-                                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] font-semibold">
+                              {brandStats && cementStockSummaryByBrand.length > 1 && (
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] font-semibold">
                                   <span className={brandStats.available < 0 ? "text-rose-600" : "text-emerald-700"}>
                                     Avail: {brandStats.available} Bags
                                   </span>
@@ -2524,7 +2522,7 @@ export default function CreateBillPage() {
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 px-3">
+                            <td className="py-1.5 px-2.5">
                               <input
                                 type="number"
                                 min="0.01"
@@ -2533,10 +2531,10 @@ export default function CreateBillPage() {
                                 placeholder="e.g. 50"
                                 value={item.bags}
                                 onChange={(e) => handleCementItemChange(index, "bags", e.target.value)}
-                                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                                className="w-full h-8 px-2.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                               />
                             </td>
-                            <td className="py-2 px-3">
+                            <td className="py-1.5 px-2.5">
                               <div className="relative">
                                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">₹</span>
                                 <input
@@ -2555,11 +2553,11 @@ export default function CreateBillPage() {
                                       setTimeout(() => cementFirstRefs.current[nextIdx]?.focus(), 20);
                                     }
                                   }}
-                                  className="w-full pl-6 pr-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-right font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                                  className="w-full h-8 pl-6 pr-2.5 text-xs rounded-lg border border-slate-200 bg-white text-right font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
                                 />
                               </div>
                             </td>
-                            <td className="py-2 px-3 text-right font-mono font-black text-emerald-950">
+                            <td className="py-1.5 px-2.5 text-right font-mono font-black text-emerald-950">
                               <div className="flex items-center justify-end gap-1.5">
                                 <span>{formatCurrency(item.amount, false)}</span>
                                 {cementItems.length > 1 && (
@@ -2679,7 +2677,7 @@ export default function CreateBillPage() {
                   </div>
                 )}
 
-                <div className="px-4 py-3 bg-emerald-50/40 border-t border-emerald-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="px-3.5 py-2 bg-emerald-50/40 border-t border-emerald-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -2687,13 +2685,13 @@ export default function CreateBillPage() {
                       handleAddCementItem();
                       setTimeout(() => cementFirstRefs.current[nextIdx]?.focus(), 20);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors self-start"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition-colors self-start"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
                     <span>Add Another Item</span>
                   </button>
 
-                  <div className="text-right text-xs text-emerald-950 font-semibold bg-white px-3 py-1.5 rounded-lg border border-emerald-200 flex items-center justify-between sm:justify-end gap-3">
+                  <div className="h-8 text-right text-xs text-emerald-950 font-semibold bg-white px-2.5 rounded-lg border border-emerald-200 flex items-center justify-between sm:justify-end gap-2.5">
                     <span>Total: <strong className="font-black text-emerald-900">{totalCementBags} Bags</strong></span>
                     <span className="text-emerald-300">|</span>
                     <span>Subtotal: <strong className="font-black text-emerald-900">{formatCurrency(cementTotal)}</strong></span>
@@ -4047,7 +4045,7 @@ export default function CreateBillPage() {
             </div>
             <button
               type="submit"
-              disabled={!selectedCustomerId || currentTotal <= 0 || goodsSubtotal <= 0 || isSavingBill}
+              disabled={!selectedCustomerId || categoriesSubtotal <= 0 || isSavingBill}
               className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
             >
               {isSavingBill ? (
