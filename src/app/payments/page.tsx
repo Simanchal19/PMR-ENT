@@ -165,7 +165,13 @@ export default function PaymentsPage() {
   // Dynamic party search: if user enters letter 'S', all parties starting with 'S' appear first
   const matchingCustomers = useMemo(() => {
     const q = customerSearch.trim().toLowerCase();
-    if (!q) return customers.slice(0, 30);
+    if (!q) {
+      const prioritized = [
+        ...customers.filter((c) => c.is_unidentified || c.name.toUpperCase().includes("UNKNOWN")),
+        ...customers.filter((c) => !c.is_unidentified && !c.name.toUpperCase().includes("UNKNOWN")),
+      ];
+      return prioritized.slice(0, 30);
+    }
 
     const startsWith: Customer[] = [];
     const contains: Customer[] = [];

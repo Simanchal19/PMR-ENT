@@ -18,8 +18,10 @@ import {
   Search,
   Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import {
+  createCustomer,
   getBusinessBankAccounts,
   getCustomers,
   getNormalizedPaymentEntries,
@@ -192,7 +194,7 @@ export default function PaymentGatewayPage() {
   const loadData = () => {
     setPayments(getPayments().filter((p) => p.status !== "voided"));
     setSupplierPayments(getSupplierPayments().filter((sp) => sp.status !== "voided"));
-    setCustomers(getCustomers().filter((c) => !c.is_unidentified && c.is_active !== false));
+    setCustomers(getCustomers().filter((c) => c.is_active !== false));
     setSuppliers(getSuppliers().filter((s) => s.is_active !== false));
     setPaymentModes(getPaymentModes());
     setBankAccounts(getBusinessBankAccounts());
@@ -355,6 +357,24 @@ export default function PaymentGatewayPage() {
     setDraftEntries([createDefaultDraftEntry("CASH", today, defaultProvider, defaultBank)]);
   };
 
+  const handleSelectUnknownCustomer = () => {
+    let unknownCust = customers.find(
+      (c) => c.is_unidentified || c.name.toUpperCase().includes("UNKNOWN")
+    );
+    if (!unknownCust) {
+      unknownCust = createCustomer({
+        name: "UNKNOWN (RETAIL CASH)",
+        is_unidentified: true,
+        address: "Over-the-Counter",
+        phone: "+91 98610 10000",
+      });
+      loadData();
+    }
+    setSelectedPartyId(unknownCust.id);
+    setPartySearch(unknownCust.name);
+    setIsPartyDropdownOpen(false);
+  };
+
   const partyOptions = useMemo(() => {
     const q = partySearch.trim().toLowerCase();
     const list = modalFlow === "paid" ? suppliers : customers;
@@ -363,8 +383,20 @@ export default function PaymentGatewayPage() {
           (item) =>
             item.name.toLowerCase().includes(q) ||
             (item.phone && item.phone.includes(q)) ||
-            ("code" in item && item.code && item.code.toLowerCase().includes(q))
+            ("code" in item && item.code && item.code.toLowerCase().includes(q)) ||
+            ("is_unidentified" in item &&
+              item.is_unidentified &&
+              ("retail".includes(q) || "cash".includes(q) || "unknown".includes(q)))
         )
+      : modalFlow === "received"
+      ? [
+          ...customers.filter(
+            (c) => c.is_unidentified || c.name.toUpperCase().includes("UNKNOWN")
+          ),
+          ...customers.filter(
+            (c) => !c.is_unidentified && !c.name.toUpperCase().includes("UNKNOWN")
+          ),
+        ]
       : list;
     return filtered.slice(0, 60);
   }, [modalFlow, partySearch, customers, suppliers]);
@@ -1031,10 +1063,23 @@ export default function PaymentGatewayPage() {
                   {/* Left: Party & Date & Notes */}
                   <div className="md:col-span-5 space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
                     <div className="relative" ref={partyDropdownRef}>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        {modalFlow === "received" ? "Customer / Party" : "Supplier / Vendor"}{" "}
-                        <span className="text-rose-500">*</span>
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="block font-bold text-slate-700">
+                          {modalFlow === "received" ? "Customer / Party" : "Supplier / Vendor"}{" "}
+                          <span className="text-rose-500">*</span>
+                        </label>
+                        {modalFlow === "received" && (
+                          <button
+                            type="button"
+                            onClick={handleSelectUnknownCustomer}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold transition-colors"
+                            title="Select Walk-in / Retail Cash UNKNOWN party"
+                          >
+                            <Zap className="w-2.5 h-2.5 text-amber-500" />
+                            <span>Retail (UNKNOWN)</span>
+                          </button>
+                        )}
+                      </div>
                       <div className="relative">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
@@ -1079,8 +1124,13 @@ export default function PaymentGatewayPage() {
                                   }`}
                                 >
                                   <div className="min-w-0">
-                                    <div className="truncate font-bold text-slate-900">
-                                      {party.name}
+                                    <div className="truncate font-bold text-slate-900 flex items-center gap-1.5">
+                                      <span className="truncate">{party.name}</span>
+                                      {"is_unidentified" in party && party.is_unidentified && (
+                                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-amber-50 border border-amber-200 text-amber-800 font-bold shrink-0">
+                                          Retail Cash
+                                        </span>
+                                      )}
                                     </div>
                                     <div className="text-[10px] text-slate-500 truncate">
                                       {party.phone || "No phone"}
