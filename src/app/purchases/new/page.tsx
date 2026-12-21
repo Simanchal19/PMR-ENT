@@ -12,6 +12,9 @@ import {
   getBusinessBankAccounts,
   getUpiProviders,
   getHardwareItems,
+  getUnifiedProductSuggestions,
+  upsertSavedProduct,
+  upsertSavedProductsBatch,
   calculateInventoryStock,
   getStoredUserRole,
 } from "@/lib/storage";
@@ -148,6 +151,7 @@ export default function CreatePurchaseBillPage() {
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
+  const [savedProductRev, setSavedProductRev] = useState(0);
   const [paymentModes, setPaymentModes] = useState<PaymentModeOption[]>([]);
   const [cementStockMap, setCementStockMap] = useState<Record<string, StockItemSummary>>({});
   const [rodStockMap, setRodStockMap] = useState<Record<string, StockItemSummary>>({});
@@ -305,6 +309,11 @@ export default function CreatePurchaseBillPage() {
     setNewSupAddress("");
     setNewSupOpening("0");
   };
+
+  const purchaseProductSuggestions = useMemo(
+    () => getUnifiedProductSuggestions(category, { hardwareItems }),
+    [category, hardwareItems, savedProductRev]
+  );
 
   const handleAddDailyItem = () => {
     setDailyItems([...dailyItems, { name: "", brand: "", qty: "" as any, rate: "" as any, amount: 0 }]);
@@ -509,6 +518,17 @@ export default function CreatePurchaseBillPage() {
         unit_price: parseFloat(it.rate) || 0,
         total_amount: it.amount || 0,
       }));
+      upsertSavedProductsBatch(
+        dailyItems
+          .filter((it) => String(it.name || "").trim().length >= 2)
+          .map((it) => ({
+            name: it.name,
+            category,
+            brand: it.brand,
+            incrementUsage: true,
+          }))
+      );
+      setSavedProductRev((r) => r + 1);
     }
 
     const created = createPurchaseBill(billPayload);
@@ -1390,9 +1410,9 @@ export default function CreatePurchaseBillPage() {
             {category !== "cement" && category !== "rod" && (
               <div className="space-y-3">
                 <datalist id="purchase-hardware-catalog">
-                  {hardwareItems.map((h) => (
-                    <option key={h.id} value={h.name}>
-                      {h.name} ({h.unit})
+                  {purchaseProductSuggestions.map((s) => (
+                    <option key={s.name} value={s.name}>
+                      {s.brand ? `${s.name} (${s.brand})` : s.name} ({s.unit})
                     </option>
                   ))}
                 </datalist>
@@ -1442,6 +1462,16 @@ export default function CreatePurchaseBillPage() {
                             list="purchase-hardware-catalog"
                             placeholder="Product / Item Name (e.g. Polycab 2.5mm Wire, Havells MCB)"
                             value={item.name}
+                            onBlur={() => {
+                              if (String(item.name || "").trim().length >= 2) {
+                                upsertSavedProduct({
+                                  name: item.name,
+                                  category,
+                                  brand: item.brand,
+                                });
+                                setSavedProductRev((r) => r + 1);
+                              }
+                            }}
                             onChange={(e) => handleDailyItemChange(idx, "name", e.target.value)}
                             className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 bg-slate-50/50 sm:bg-white focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-medium placeholder:text-slate-400"
                           />

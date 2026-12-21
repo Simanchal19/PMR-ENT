@@ -12,13 +12,19 @@ import {
   getCementBrands,
   getRodSizes,
   getHardwareItems,
+  getPurchaseBills,
+  getSavedProducts,
+  upsertSavedProduct,
+  upsertSavedProductsBatch,
+  deleteSavedProduct,
+  getUnifiedProductSuggestions,
   calculateInventoryStock,
   getStoredUserRole,
   getInfluencers,
   generateNextInfluencerSssId,
   createInfluencer,
 } from "@/lib/storage";
-import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer, DynamicDiscountType } from "@/lib/types";
+import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer, DynamicDiscountType, PurchaseBill, SavedProductEntry, ProductSuggestionItem } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { calculateSalesBillTotals, parseDynamicDiscountsJson, round2 } from "@/lib/billCalculations";
 import { validateTransactionDate, formatDisplayDate } from "@/lib/dateUtils";
@@ -249,6 +255,8 @@ export default function CreateBillPage() {
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
+  const [savedProducts, setSavedProducts] = useState<SavedProductEntry[]>([]);
+  const [allPurchaseBills, setAllPurchaseBills] = useState<PurchaseBill[]>([]);
   const [cementStockMap, setCementStockMap] = useState<Record<string, StockItemSummary>>({});
   const [cementStockScope, setCementStockScope] = useState<"all" | "bill">("all");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -276,6 +284,7 @@ export default function CreateBillPage() {
   };
   const [activeDailyRowIdx, setActiveDailyRowIdx] = useState<number>(0);
   const [focusedDailyRowIdx, setFocusedDailyRowIdx] = useState<number | null>(null);
+  const [highlightedSuggestionIdx, setHighlightedSuggestionIdx] = useState<number>(0);
 
   // Additional Charges: Structured Labour (Loading, Unloading, Extra Load), Staff & Stock, & Transport Cost (Optional)
   const [labourLoadingQty, setLabourLoadingQty] = useState("");
@@ -532,6 +541,8 @@ export default function CreateBillPage() {
     setCementBrands(bList);
     setRodSizes(sList);
     setHardwareItems(hList);
+    setSavedProducts(getSavedProducts());
+    setAllPurchaseBills(getPurchaseBills());
 
     let editIdParam: string | null = null;
     if (typeof window !== "undefined") {
@@ -552,6 +563,8 @@ export default function CreateBillPage() {
 
     const loadCatalogs = () => {
       setAllBills(getBills());
+      setAllPurchaseBills(getPurchaseBills());
+      setSavedProducts(getSavedProducts());
       setInfluencers(getInfluencers());
       const latestB = getCementBrands();
       const latestS = getRodSizes();
@@ -1160,7 +1173,31 @@ export default function CreateBillPage() {
     handleOpenAddCustomerModal(partyName);
   };
 
+  const autoSaveDailyRow = (row: DailyItemInput | undefined, targetCat: OtherBillCategory = activeOtherCategory) => {
+    if (!row) return;
+    const cleanName = String(row.name || "").trim();
+    if (cleanName.length < 2) return;
+    const saved = upsertSavedProduct({
+      name: cleanName,
+      category: targetCat,
+      brand: row.brand,
+      unit: row.unit,
+      rate: parseFloat(row.rate as any) || 0,
+    });
+    if (saved) {
+      setSavedProducts(getSavedProducts());
+    }
+  };
+
+  const handleDeleteSavedProductSuggestion = (savedId: string) => {
+    if (deleteSavedProduct(savedId)) {
+      setSavedProducts(getSavedProducts());
+    }
+  };
+
   const handleAddDailyItem = () => {
+    const lastRow = dailyItems[dailyItems.length - 1];
+    autoSaveDailyRow(lastRow, activeOtherCategory);
     setDailyItems((prev) => {
       const next = [...prev, { name: "", brand: "", unit: "Pcs", qty: "" as any, rate: "" as any, amount: 0 }];
       setActiveDailyRowIdx(next.length - 1);
@@ -1168,40 +1205,40 @@ export default function CreateBillPage() {
     });
   };
 
-  // Combine Master Hardware Items + previously billed items in active category for smart non-blocking suggestions
-  const smartItemSuggestions = useMemo(() => {
-    const map = new Map<string, { name: string; brand: string; unit: string; rate: number }>();
-    for (const h of hardwareItems) {
-      if (!h.isActive) continue;
-      map.set(h.name.trim().toLowerCase(), {
-        name: h.name.trim(),
-        brand: "",
-        unit: h.unit || "Pcs",
-        rate: Number(h.defaultRate) || 0,
-      });
+  // Combine Auto-Saved Products + Master Hardware Items + Historical Sales & Purchases
+  const smartItemSuggestions = useMemo(
+    () =>
+      getUnifiedProductSuggestions(category, {
+        savedProducts,
+        hardwareItems,
+        bills: allBills,
+        purchaseBills: allPurchaseBills,
+      }),
+    [category, savedProducts, hardwareItems, allBills, allPurchaseBills]
+  );
+
+  const getMatchingRowSuggestions = (
+    rowIdx: number,
+    rawName: string
+  ): ProductSuggestionItem[] => {
+    if (focusedDailyRowIdx !== rowIdx) return [];
+    const qText = String(rawName || "").trim().toLowerCase();
+    if (!qText) {
+      return smartItemSuggestions.slice(0, 8);
     }
-    for (const b of allBills) {
-      if (b.status === "voided" || b.bill_category === "cement" || b.bill_category === "rod") continue;
-      for (const it of b.items || []) {
-        if (
-          it.unit === "SERVICE" ||
-          (it.item_name || "").toLowerCase().includes("labour") ||
-          (it.item_name || "").toLowerCase().includes("transport")
-        ) {
-          continue;
-        }
-        const key = (it.item_name || "").trim().toLowerCase();
-        if (!key || map.has(key)) continue;
-        map.set(key, {
-          name: it.item_name.trim(),
-          brand: (it.brand || "").trim(),
-          unit: it.unit && it.unit !== "UNIT" ? it.unit : "Pcs",
-          rate: Number(it.unit_price) || 0,
-        });
+    const prefixMatches: ProductSuggestionItem[] = [];
+    const containsMatches: ProductSuggestionItem[] = [];
+    for (const s of smartItemSuggestions) {
+      const lower = s.name.toLowerCase();
+      if (lower === qText) continue;
+      if (lower.startsWith(qText)) {
+        prefixMatches.push(s);
+      } else if (lower.includes(qText) || (s.brand && s.brand.toLowerCase().includes(qText))) {
+        containsMatches.push(s);
       }
     }
-    return Array.from(map.values());
-  }, [hardwareItems, allBills]);
+    return [...prefixMatches, ...containsMatches].slice(0, 8);
+  };
 
   const handleInsertQuickToken = (token: string) => {
     const targetIdx =
@@ -1239,40 +1276,115 @@ export default function CreateBillPage() {
     idx: number,
     suggestion: { name: string; brand: string; unit: string; rate: number }
   ) => {
+    const nextRowState = { ...dailyItems[idx] };
+    nextRowState.name = suggestion.name;
+    if (!nextRowState.brand && suggestion.brand) nextRowState.brand = suggestion.brand;
+    if (suggestion.unit) nextRowState.unit = suggestion.unit;
+    if ((!nextRowState.rate || Number(nextRowState.rate) === 0) && suggestion.rate > 0) {
+      nextRowState.rate = suggestion.rate;
+    }
+    if (!nextRowState.qty) nextRowState.qty = 1;
+    const q = parseFloat(nextRowState.qty as any) || 0;
+    const r = parseFloat(nextRowState.rate as any) || 0;
+    nextRowState.amount = q * r;
+
     setDailyItems((prev) => {
       const updated = [...prev];
-      const row = { ...updated[idx] };
-      row.name = suggestion.name;
-      if (!row.brand && suggestion.brand) row.brand = suggestion.brand;
-      if (suggestion.unit) row.unit = suggestion.unit;
-      if ((!row.rate || Number(row.rate) === 0) && suggestion.rate > 0) {
-        row.rate = suggestion.rate;
-      }
-      if (!row.qty) row.qty = 1;
-      const q = parseFloat(row.qty as any) || 0;
-      const r = parseFloat(row.rate as any) || 0;
-      row.amount = q * r;
-      updated[idx] = row;
+      updated[idx] = nextRowState;
       return updated;
     });
+    autoSaveDailyRow(nextRowState, activeOtherCategory);
     setFocusedDailyRowIdx(null);
+    setHighlightedSuggestionIdx(0);
+  };
+
+  const renderSuggestionDropdown = (
+    rowIdx: number,
+    matchingSuggestions: ProductSuggestionItem[]
+  ) => {
+    if (matchingSuggestions.length === 0) return null;
+    return (
+      <div
+        data-testid={`product-suggestions-dropdown-${rowIdx}`}
+        className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl max-h-56 overflow-y-auto divide-y divide-slate-100"
+      >
+        <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500 sticky top-0">
+          <span>Saved &amp; Suggested Products ({matchingSuggestions.length})</span>
+          <span className="font-normal normal-case text-slate-400">↑↓ Navigate · Enter to pick</span>
+        </div>
+        {matchingSuggestions.map((s, sIdx) => {
+          const isHighlighted = sIdx === highlightedSuggestionIdx;
+          return (
+            <div
+              key={`${s.name}-${s.source}`}
+              className={`flex items-center justify-between gap-2 px-3 py-2 text-xs transition-colors ${
+                isHighlighted ? "bg-blue-50" : "hover:bg-blue-50/70"
+              }`}
+            >
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleSelectSuggestion(rowIdx, s);
+                }}
+                onMouseEnter={() => setHighlightedSuggestionIdx(sIdx)}
+                className="flex-1 min-w-0 text-left flex items-center justify-between gap-2"
+              >
+                <span className="font-semibold text-slate-900 truncate">
+                  {s.name}
+                  {s.brand ? <span className="text-slate-400 font-normal"> ({s.brand})</span> : null}
+                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {s.source === "saved" && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[9px] font-bold text-emerald-700">
+                      Saved
+                    </span>
+                  )}
+                  <span className="text-[11px] font-mono text-blue-700">
+                    {s.rate > 0 ? `₹${s.rate}/${s.unit}` : s.unit}
+                  </span>
+                </div>
+              </button>
+              {s.savedId && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleDeleteSavedProductSuggestion(s.savedId!);
+                  }}
+                  className="p-1 text-slate-300 hover:text-rose-600 rounded hover:bg-rose-50 shrink-0"
+                  title="Remove saved product name"
+                  aria-label={`Remove saved product ${s.name}`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
   };
 
   const handleDailyItemChange = (index: number, field: string, value: any) => {
     const updated = [...dailyItems];
     (updated[index] as any)[field] = value;
     if (field === "name") {
-      const match = hardwareItems.find(
-        (h) => h.name.toLowerCase() === String(value).toLowerCase()
+      setHighlightedSuggestionIdx(0);
+      const match = smartItemSuggestions.find(
+        (h) => h.name.toLowerCase() === String(value).trim().toLowerCase()
       );
-      if (match && (!updated[index].rate || updated[index].rate === "0")) {
-        const defaultRate = match.defaultRate || 0;
-        if (defaultRate > 0) {
-          updated[index].rate = defaultRate as any;
+      if (match) {
+        if (!updated[index].brand && match.brand) {
+          updated[index].brand = match.brand;
+        }
+        if ((!updated[index].rate || updated[index].rate === "0") && match.rate > 0) {
+          updated[index].rate = match.rate as any;
           if (match.unit) updated[index].unit = match.unit;
           if (!updated[index].qty) updated[index].qty = "1" as any;
           const q = parseFloat(updated[index].qty as any) || 1;
-          updated[index].amount = q * defaultRate;
+          updated[index].amount = q * match.rate;
         }
       }
     }
@@ -1282,6 +1394,9 @@ export default function CreateBillPage() {
       updated[index].amount = q * r;
     }
     setDailyItems(updated);
+    if (field === "unit" && String(updated[index].name || "").trim().length >= 2) {
+      autoSaveDailyRow(updated[index], activeOtherCategory);
+    }
   };
 
   const handleRemoveDailyItem = (index: number) => {
@@ -1565,6 +1680,22 @@ export default function CreateBillPage() {
         unit_price: transportVal,
         total_amount: transportVal
       });
+    }
+
+    // Auto-save entered product names & pricing metadata across all categories for future instant suggestions
+    const productsToAutoSave = validOtherByCat.flatMap((group) =>
+      group.rows.map((row) => ({
+        name: row.name,
+        category: group.catId,
+        brand: row.brand,
+        unit: row.unit,
+        rate: parseFloat(row.rate as any) || 0,
+        incrementUsage: true,
+      }))
+    );
+    if (productsToAutoSave.length > 0) {
+      upsertSavedProductsBatch(productsToAutoSave);
+      setSavedProducts(getSavedProducts());
     }
 
     if (editingBill) {
@@ -3062,13 +3193,7 @@ export default function CreateBillPage() {
                     {/* CSS Grid Body Rows */}
                     <div className="divide-y divide-slate-100">
                       {dailyItems.map((item, idx) => {
-                        const qText = String(item.name || "").trim().toLowerCase();
-                        const matchingSuggestions =
-                          focusedDailyRowIdx === idx && qText.length >= 1
-                            ? smartItemSuggestions
-                                .filter((s) => s.name.toLowerCase().includes(qText) && s.name.toLowerCase() !== qText)
-                                .slice(0, 6)
-                            : [];
+                        const matchingSuggestions = getMatchingRowSuggestions(idx, item.name);
                         return (
                         <div
                           key={idx}
@@ -3089,41 +3214,42 @@ export default function CreateBillPage() {
                               onFocus={() => {
                                 setActiveDailyRowIdx(idx);
                                 setFocusedDailyRowIdx(idx);
+                                setHighlightedSuggestionIdx(0);
                               }}
                               onBlur={() => {
+                                autoSaveDailyRow(item, activeOtherCategory);
                                 setTimeout(() => {
                                   setFocusedDailyRowIdx((prev) => (prev === idx ? null : prev));
                                 }, 150);
                               }}
                               onChange={(e) => {
                                 setActiveDailyRowIdx(idx);
+                                setFocusedDailyRowIdx(idx);
                                 handleDailyItemChange(idx, "name", e.target.value);
+                              }}
+                              onKeyDown={(e) => {
+                                if (matchingSuggestions.length === 0) return;
+                                if (e.key === "ArrowDown") {
+                                  e.preventDefault();
+                                  setHighlightedSuggestionIdx((prev) => (prev + 1) % matchingSuggestions.length);
+                                } else if (e.key === "ArrowUp") {
+                                  e.preventDefault();
+                                  setHighlightedSuggestionIdx(
+                                    (prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length
+                                  );
+                                } else if (e.key === "Enter") {
+                                  const picked = matchingSuggestions[highlightedSuggestionIdx];
+                                  if (picked) {
+                                    e.preventDefault();
+                                    handleSelectSuggestion(idx, picked);
+                                  }
+                                } else if (e.key === "Escape") {
+                                  setFocusedDailyRowIdx(null);
+                                }
                               }}
                               className="w-full h-9 px-2.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                             />
-                            {matchingSuggestions.length > 0 && (
-                              <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
-                                {matchingSuggestions.map((s) => (
-                                  <button
-                                    key={s.name}
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      handleSelectSuggestion(idx, s);
-                                    }}
-                                    className="w-full text-left px-3 py-2 hover:bg-blue-50 flex items-center justify-between gap-2 text-xs"
-                                  >
-                                    <span className="font-semibold text-slate-900 truncate">
-                                      {s.name}
-                                      {s.brand ? <span className="text-slate-400 font-normal"> ({s.brand})</span> : null}
-                                    </span>
-                                    <span className="text-[11px] font-mono text-blue-700 shrink-0">
-                                      {s.rate > 0 ? `₹${s.rate}/${s.unit}` : s.unit}
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-                            )}
+                            {renderSuggestionDropdown(idx, matchingSuggestions)}
                           </div>
 
                           <div className="min-w-0">
@@ -3132,6 +3258,7 @@ export default function CreateBillPage() {
                               placeholder="Brand"
                               value={item.brand || ""}
                               onFocus={() => setActiveDailyRowIdx(idx)}
+                              onBlur={() => autoSaveDailyRow(item, activeOtherCategory)}
                               onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
                               className="w-full h-9 px-2 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                             />
@@ -3181,10 +3308,12 @@ export default function CreateBillPage() {
                               placeholder="0.00"
                               value={item.rate}
                               onFocus={() => setActiveDailyRowIdx(idx)}
+                              onBlur={() => autoSaveDailyRow(item, activeOtherCategory)}
                               onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
+                                  autoSaveDailyRow(item, activeOtherCategory);
                                   const nextIdx = dailyItems.length;
                                   handleAddDailyItem();
                                   setTimeout(() => dailyFirstRefs.current[nextIdx]?.focus(), 20);
@@ -3215,13 +3344,7 @@ export default function CreateBillPage() {
                 ) : (
                   <div className="p-3 space-y-2.5">
                     {dailyItems.map((item, idx) => {
-                      const qText = String(item.name || "").trim().toLowerCase();
-                      const matchingSuggestions =
-                        focusedDailyRowIdx === idx && qText.length >= 1
-                          ? smartItemSuggestions
-                              .filter((s) => s.name.toLowerCase().includes(qText) && s.name.toLowerCase() !== qText)
-                              .slice(0, 6)
-                          : [];
+                      const matchingSuggestions = getMatchingRowSuggestions(idx, item.name);
                       return (
                       <div key={idx} className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3 space-y-2.5">
                         <div className="flex items-center justify-between">
@@ -3254,38 +3377,42 @@ export default function CreateBillPage() {
                             onFocus={() => {
                               setActiveDailyRowIdx(idx);
                               setFocusedDailyRowIdx(idx);
+                              setHighlightedSuggestionIdx(0);
                             }}
                             onBlur={() => {
+                              autoSaveDailyRow(item, activeOtherCategory);
                               setTimeout(() => {
                                 setFocusedDailyRowIdx((prev) => (prev === idx ? null : prev));
                               }, 150);
                             }}
                             onChange={(e) => {
                               setActiveDailyRowIdx(idx);
+                              setFocusedDailyRowIdx(idx);
                               handleDailyItemChange(idx, "name", e.target.value);
+                            }}
+                            onKeyDown={(e) => {
+                              if (matchingSuggestions.length === 0) return;
+                              if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                setHighlightedSuggestionIdx((prev) => (prev + 1) % matchingSuggestions.length);
+                              } else if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                setHighlightedSuggestionIdx(
+                                  (prev) => (prev - 1 + matchingSuggestions.length) % matchingSuggestions.length
+                                );
+                              } else if (e.key === "Enter") {
+                                const picked = matchingSuggestions[highlightedSuggestionIdx];
+                                if (picked) {
+                                  e.preventDefault();
+                                  handleSelectSuggestion(idx, picked);
+                                }
+                              } else if (e.key === "Escape") {
+                                setFocusedDailyRowIdx(null);
+                              }
                             }}
                             className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:font-normal placeholder:text-slate-400"
                           />
-                          {matchingSuggestions.length > 0 && (
-                            <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white rounded-xl border border-slate-200 shadow-xl max-h-48 overflow-y-auto divide-y divide-slate-100">
-                              {matchingSuggestions.map((s) => (
-                                <button
-                                  key={s.name}
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    handleSelectSuggestion(idx, s);
-                                  }}
-                                  className="w-full text-left px-3 py-2 hover:bg-blue-50 flex items-center justify-between gap-2 text-xs"
-                                >
-                                  <span className="font-semibold text-slate-900 truncate">{s.name}</span>
-                                  <span className="text-[11px] font-mono text-blue-700 shrink-0">
-                                    {s.rate > 0 ? `₹${s.rate}/${s.unit}` : s.unit}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                          {renderSuggestionDropdown(idx, matchingSuggestions)}
                         </div>
                         {/* Row 2: Brand & Unit */}
                         <div className="grid grid-cols-2 gap-2">
@@ -3296,6 +3423,7 @@ export default function CreateBillPage() {
                               placeholder="e.g. Prince, Havells"
                               value={item.brand || ""}
                               onFocus={() => setActiveDailyRowIdx(idx)}
+                              onBlur={() => autoSaveDailyRow(item, activeOtherCategory)}
                               onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
                               className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:text-slate-400"
                             />
@@ -3342,10 +3470,12 @@ export default function CreateBillPage() {
                               required
                               placeholder="250"
                               value={item.rate}
+                              onBlur={() => autoSaveDailyRow(item, activeOtherCategory)}
                               onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
+                                  autoSaveDailyRow(item, activeOtherCategory);
                                   const nextIdx = dailyItems.length;
                                   handleAddDailyItem();
                                   setTimeout(() => dailyFirstRefs.current[nextIdx]?.focus(), 20);

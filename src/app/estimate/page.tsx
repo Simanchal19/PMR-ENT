@@ -6,6 +6,9 @@ import {
   getCementBrands,
   getRodSizes,
   getHardwareItems,
+  getSavedProducts,
+  upsertSavedProduct,
+  upsertSavedProductsBatch,
   getCustomers,
   getBusinessProfile,
   createEstimate,
@@ -100,6 +103,7 @@ export default function EstimatePage() {
   // Load catalogs on mount
   useEffect(() => {
     try {
+      const savedNames = getSavedProducts().map((p) => p.name);
       const cBrands = getCementBrands().map((b) => `${b.name} Cement`);
       const rSizes = getRodSizes().map((s) => `TMT Steel Rod ${s.size}`);
       const hItems = getHardwareItems().map((h) => h.name);
@@ -126,7 +130,7 @@ export default function EstimatePage() {
         "Waterproofing Chemical (Dr. Fixit)",
       ];
 
-      const combined = Array.from(new Set([...cBrands, ...rSizes, ...hItems, ...commonBuilding]));
+      const combined = Array.from(new Set([...savedNames, ...cBrands, ...rSizes, ...hItems, ...commonBuilding]));
       setCatalogSuggestions(combined);
 
       setExistingCustomers(getCustomers());
@@ -245,6 +249,20 @@ export default function EstimatePage() {
       return;
     }
 
+    const validEstimateItems = items.filter((it) => it.product_name.trim().length > 0);
+    if (validEstimateItems.length > 0) {
+      upsertSavedProductsBatch(
+        validEstimateItems.map((it) => ({
+          name: it.product_name,
+          unit: it.unit,
+          rate: it.rate,
+          incrementUsage: true,
+        }))
+      );
+      const freshNames = getSavedProducts().map((p) => p.name);
+      setCatalogSuggestions((prev) => Array.from(new Set([...freshNames, ...prev])));
+    }
+
     const saved = createEstimate({
       date: estimateDate,
       customer_name: customerName.trim(),
@@ -252,7 +270,7 @@ export default function EstimatePage() {
       project_title: projectTitle.trim(),
       site_address: siteAddress.trim(),
       notes: notes.trim(),
-      items: items.filter((it) => it.product_name.trim().length > 0),
+      items: validEstimateItems,
       total_items: totalItemCount,
       grand_total: grandTotal,
     });
@@ -570,6 +588,21 @@ export default function EstimatePage() {
                       list="estimate-materials-catalog"
                       placeholder="Type product name (e.g. LNT Cement, 12mm Rod, Bricks...)"
                       value={item.product_name}
+                      onBlur={() => {
+                        const clean = item.product_name.trim();
+                        if (clean.length >= 2) {
+                          const saved = upsertSavedProduct({
+                            name: clean,
+                            unit: item.unit,
+                            rate: item.rate,
+                          });
+                          if (saved) {
+                            setCatalogSuggestions((prev) =>
+                              Array.from(new Set([saved.name, ...prev]))
+                            );
+                          }
+                        }
+                      }}
                       onChange={(e) => handleItemChange(idx, "product_name", e.target.value)}
                       className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
                     />
@@ -699,6 +732,21 @@ export default function EstimatePage() {
                     list="estimate-materials-catalog"
                     placeholder="Product / Material (e.g. LNT Cement)"
                     value={item.product_name}
+                    onBlur={() => {
+                      const clean = item.product_name.trim();
+                      if (clean.length >= 2) {
+                        const saved = upsertSavedProduct({
+                          name: clean,
+                          unit: item.unit,
+                          rate: item.rate,
+                        });
+                        if (saved) {
+                          setCatalogSuggestions((prev) =>
+                            Array.from(new Set([saved.name, ...prev]))
+                          );
+                        }
+                      }
+                    }}
                     onChange={(e) => handleItemChange(idx, "product_name", e.target.value)}
                     className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 placeholder:text-slate-400"
                   />

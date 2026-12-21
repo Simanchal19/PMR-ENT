@@ -647,5 +647,30 @@ export interface Influencer {
   updated_at?: string;
 }
 
+export interface SavedProductEntry {
+  id: string;
+  name: string;
+  normalized_name: string;
+  category?: BillCategory;
+  brand?: string;
+  unit?: string;
+  last_rate?: number;
+  usage_count: number;
+  last_used_at: string;
+}
+
+export interface ProductSuggestionItem {
+  name: string;
+  brand: string;
+  unit: string;
+  rate: number;
+  category?: BillCategory;
+  source: "saved" | "catalog" | "history";
+  savedId?: string;
+  usageCount: number;
+  lastUsedAt?: string;
+}
+
+
 
 

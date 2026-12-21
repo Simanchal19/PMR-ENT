@@ -39,6 +39,8 @@ import {
   getCementBrands,
   getRodSizes,
   getHardwareItems,
+  getUnifiedProductSuggestions,
+  upsertSavedProduct,
 } from "@/lib/storage";
 import { getClientSession } from "@/lib/auth";
 import {
@@ -139,6 +141,7 @@ export default function CreateSalesReturnPage() {
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
+  const [savedProductRev, setSavedProductRev] = useState(0);
 
   // Return Line Items (supports Cement brands, Rod sizes, and all other category items uniformly)
   const [lineItems, setLineItems] = useState<ReturnLineDraft[]>([makeEmptyLine("mix")]);
@@ -493,13 +496,14 @@ export default function CreateSalesReturnPage() {
           row.item_category !== "rod" &&
           field === "name"
         ) {
-          const matchedHw = hardwareItems.find(
+          const matchedHw = returnProductSuggestions.find(
             (h) => h.name.toLowerCase() === value.trim().toLowerCase()
           );
           if (matchedHw) {
             if (matchedHw.unit) next.unit = matchedHw.unit;
-            if (matchedHw.defaultRate && !next.rate) {
-              next.rate = String(matchedHw.defaultRate);
+            if (matchedHw.brand && !next.brand) next.brand = matchedHw.brand;
+            if (matchedHw.rate && !next.rate) {
+              next.rate = String(matchedHw.rate);
             }
           }
         }
@@ -511,6 +515,11 @@ export default function CreateSalesReturnPage() {
       })
     );
   };
+
+  const returnProductSuggestions = useMemo(
+    () => getUnifiedProductSuggestions(category, { hardwareItems, bills: allBills }),
+    [category, hardwareItems, allBills, savedProductRev]
+  );
 
   const handleAddRow = () => {
     if (category === "cement") {
@@ -1201,13 +1210,11 @@ export default function CreateSalesReturnPage() {
             </div>
 
             <datalist id="return-hardware-catalog">
-              {hardwareItems
-                .filter((h) => h.isActive)
-                .map((h) => (
-                  <option key={h.id} value={h.name}>
-                    {h.unit} • ₹{h.defaultRate}
-                  </option>
-                ))}
+              {returnProductSuggestions.map((h) => (
+                <option key={h.name} value={h.name}>
+                  {h.unit} • ₹{h.rate}
+                </option>
+              ))}
             </datalist>
 
             {!isMobile ? (
@@ -1266,6 +1273,22 @@ export default function CreateSalesReturnPage() {
                                   : "e.g. Switch / PVC Pipe / Paint"
                               }
                               value={row.name}
+                              onBlur={() => {
+                                if (
+                                  row.item_category !== "cement" &&
+                                  row.item_category !== "rod" &&
+                                  String(row.name || "").trim().length >= 2
+                                ) {
+                                  upsertSavedProduct({
+                                    name: row.name,
+                                    category: row.item_category,
+                                    brand: row.brand,
+                                    unit: row.unit,
+                                    rate: parseFloat(row.rate) || 0,
+                                  });
+                                  setSavedProductRev((r) => r + 1);
+                                }
+                              }}
                               onChange={(e) => handleLineChange(idx, "name", e.target.value)}
                               aria-label={`Product name for item ${idx + 1}`}
                               className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900"
@@ -1377,6 +1400,22 @@ export default function CreateSalesReturnPage() {
                       list="return-hardware-catalog"
                       placeholder="Product Name *"
                       value={row.name}
+                      onBlur={() => {
+                        if (
+                          row.item_category !== "cement" &&
+                          row.item_category !== "rod" &&
+                          String(row.name || "").trim().length >= 2
+                        ) {
+                          upsertSavedProduct({
+                            name: row.name,
+                            category: row.item_category,
+                            brand: row.brand,
+                            unit: row.unit,
+                            rate: parseFloat(row.rate) || 0,
+                          });
+                          setSavedProductRev((r) => r + 1);
+                        }
+                      }}
                       onChange={(e) => handleLineChange(idx, "name", e.target.value)}
                       className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold"
                     />

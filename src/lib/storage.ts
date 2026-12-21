@@ -35,6 +35,8 @@ import {
   HouseEstimate,
   Influencer,
   InfluencerSegment,
+  SavedProductEntry,
+  ProductSuggestionItem,
 } from "./types";
 import { DateRange, isDateInRange } from "./period";
 import {
@@ -68,6 +70,7 @@ const STORAGE_KEYS = {
   PURCHASE_RETURNS: "tpm_purchase_returns_v1",
   ESTIMATES: "tpm_estimates_v1",
   INFLUENCERS: "tpm_influencers_v1",
+  SAVED_PRODUCTS: "tpm_saved_products_v1",
 };
 
 // Safe browser local-storage check
@@ -2921,6 +2924,303 @@ export function deleteHardwareItem(
   return { success: true };
 }
 
+/* ---------------- AUTO-SAVED PRODUCT NAMES & SMART SUGGESTIONS ---------------- */
+
+const EXCLUDED_SERVICE_PRODUCT_NAMES = new Set([
+  "labour loading",
+  "labour unloading",
+  "labour extra load",
+  "labour charge",
+  "staff & stock charges",
+  "transport charge",
+]);
+
+function normalizeProductDisplayName(raw: string): string {
+  return String(raw || "").trim().replace(/\s+/g, " ");
+}
+
+function isIgnorableProductName(cleanName: string, unit?: string): boolean {
+  if (unit && unit.toUpperCase() === "SERVICE") return true;
+  if (cleanName.length < 2) return true;
+  const lower = cleanName.toLowerCase();
+  if (EXCLUDED_SERVICE_PRODUCT_NAMES.has(lower)) return true;
+  if (lower.includes("labour") && (lower.includes("loading") || lower.includes("extra load"))) {
+    return true;
+  }
+  return false;
+}
+
+function buildSavedProductId(normalizedLower: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < normalizedLower.length; i++) {
+    hash ^= normalizedLower.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const slug = normalizedLower
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  const hex = (hash >>> 0).toString(16).padStart(8, "0");
+  return `prod-${slug || "item"}-${hex}`;
+}
+
+export function getSavedProducts(): SavedProductEntry[] {
+  return readMemoryCollection<SavedProductEntry>(STORAGE_KEYS.SAVED_PRODUCTS, () => []);
+}
+
+export function saveSavedProducts(items: SavedProductEntry[]): void {
+  persistSyncedCollection(STORAGE_KEYS.SAVED_PRODUCTS, items);
+}
+
+export interface UpsertSavedProductInput {
+  name: string;
+  category?: BillCategory;
+  brand?: string;
+  unit?: string;
+  rate?: number;
+  incrementUsage?: boolean;
+}
+
+function applySavedProductUpsert(
+  list: SavedProductEntry[],
+  input: UpsertSavedProductInput,
+  nowIso: string
+): { entry: SavedProductEntry | null; changed: boolean } {
+  const cleanName = normalizeProductDisplayName(input.name);
+  if (isIgnorableProductName(cleanName, input.unit)) {
+    return { entry: null, changed: false };
+  }
+
+  const normalized = cleanName.toLowerCase();
+  const cleanBrand = input.brand ? input.brand.trim() : undefined;
+  const cleanUnit = input.unit && input.unit !== "UNIT" ? input.unit.trim() : undefined;
+  const numericRate = Number(input.rate);
+  const cleanRate = Number.isFinite(numericRate) && numericRate > 0 ? numericRate : undefined;
+
+  const existingIdx = list.findIndex(
+    (p) => (p.normalized_name || p.name.trim().toLowerCase()) === normalized
+  );
+
+  if (existingIdx >= 0) {
+    const prev = list[existingIdx];
+    const nextBrand = cleanBrand || prev.brand;
+    const nextUnit = cleanUnit || prev.unit || "Pcs";
+    const nextRate = cleanRate ?? prev.last_rate;
+    const nextCat = input.category || prev.category;
+    const nextCount = input.incrementUsage ? (prev.usage_count || 1) + 1 : prev.usage_count || 1;
+
+    const metadataChanged =
+      prev.name !== cleanName ||
+      prev.brand !== nextBrand ||
+      prev.unit !== nextUnit ||
+      prev.last_rate !== nextRate ||
+      prev.category !== nextCat ||
+      Boolean(input.incrementUsage);
+
+    const updated: SavedProductEntry = {
+      ...prev,
+      name: cleanName,
+      normalized_name: normalized,
+      category: nextCat,
+      brand: nextBrand,
+      unit: nextUnit,
+      last_rate: nextRate,
+      usage_count: nextCount,
+      last_used_at: metadataChanged ? nowIso : prev.last_used_at,
+    };
+
+    if (metadataChanged) {
+      list.splice(existingIdx, 1);
+      list.unshift(updated);
+    }
+    return { entry: updated, changed: metadataChanged };
+  }
+
+  const created: SavedProductEntry = {
+    id: buildSavedProductId(normalized),
+    name: cleanName,
+    normalized_name: normalized,
+    category: input.category,
+    brand: cleanBrand,
+    unit: cleanUnit || "Pcs",
+    last_rate: cleanRate,
+    usage_count: 1,
+    last_used_at: nowIso,
+  };
+  list.unshift(created);
+  return { entry: created, changed: true };
+}
+
+export function upsertSavedProduct(input: UpsertSavedProductInput): SavedProductEntry | null {
+  const list = getSavedProducts();
+  const { entry, changed } = applySavedProductUpsert(list, input, new Date().toISOString());
+  if (changed) {
+    saveSavedProducts(list);
+  }
+  return entry;
+}
+
+export function upsertSavedProductsBatch(
+  inputs: UpsertSavedProductInput[]
+): SavedProductEntry[] {
+  if (!inputs || inputs.length === 0) return getSavedProducts();
+  const list = getSavedProducts();
+  const nowIso = new Date().toISOString();
+  let anyChanged = false;
+  for (const item of inputs) {
+    const { changed } = applySavedProductUpsert(list, item, nowIso);
+    if (changed) anyChanged = true;
+  }
+  if (anyChanged) {
+    saveSavedProducts(list);
+  }
+  return list;
+}
+
+export function deleteSavedProduct(id: string): boolean {
+  const list = getSavedProducts();
+  const next = list.filter((p) => p.id !== id);
+  if (next.length === list.length) return false;
+  saveSavedProducts(next);
+  return true;
+}
+
+export function getUnifiedProductSuggestions(
+  activeCategory?: BillCategory,
+  overrides?: {
+    savedProducts?: SavedProductEntry[];
+    hardwareItems?: HardwareItem[];
+    bills?: Bill[];
+    purchaseBills?: PurchaseBill[];
+  }
+): ProductSuggestionItem[] {
+  const saved = overrides?.savedProducts ?? getSavedProducts();
+  const hardware = overrides?.hardwareItems ?? getHardwareItems();
+  const bills = overrides?.bills ?? getBills();
+  const purchaseBills = overrides?.purchaseBills ?? getPurchaseBills();
+
+  const map = new Map<string, ProductSuggestionItem>();
+
+  for (const p of saved) {
+    const clean = normalizeProductDisplayName(p.name);
+    if (isIgnorableProductName(clean, p.unit)) continue;
+    const key = clean.toLowerCase();
+    map.set(key, {
+      name: clean,
+      brand: p.brand || "",
+      unit: p.unit || "Pcs",
+      rate: Number(p.last_rate) || 0,
+      category: p.category,
+      source: "saved",
+      savedId: p.id,
+      usageCount: Number(p.usage_count) || 1,
+      lastUsedAt: p.last_used_at,
+    });
+  }
+
+  for (const h of hardware) {
+    if (!h.isActive) continue;
+    const clean = normalizeProductDisplayName(h.name);
+    if (isIgnorableProductName(clean, h.unit)) continue;
+    const key = clean.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        name: clean,
+        brand: "",
+        unit: h.unit || "Pcs",
+        rate: Number(h.defaultRate) || 0,
+        source: "catalog",
+        usageCount: 0,
+        lastUsedAt: h.updatedAt,
+      });
+    }
+  }
+
+  for (const b of bills) {
+    if (b.status === "voided") continue;
+    for (const it of b.items || []) {
+      const itemCat = (it.item_category || b.bill_category) as BillCategory;
+      if (
+        (itemCat === "cement" || itemCat === "rod") &&
+        activeCategory !== "cement" &&
+        activeCategory !== "rod"
+      ) {
+        continue;
+      }
+      const clean = normalizeProductDisplayName(it.item_name || "");
+      if (isIgnorableProductName(clean, it.unit)) continue;
+      const key = clean.toLowerCase();
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          name: clean,
+          brand: (it.brand || "").trim(),
+          unit: it.unit && it.unit !== "UNIT" ? it.unit : "Pcs",
+          rate: Number(it.unit_price) || 0,
+          category: itemCat,
+          source: "history",
+          usageCount: 1,
+          lastUsedAt: b.created_at,
+        });
+      } else if (existing.source === "history") {
+        existing.usageCount += 1;
+        if (!existing.brand && it.brand) existing.brand = it.brand.trim();
+        if (existing.rate <= 0 && Number(it.unit_price) > 0) {
+          existing.rate = Number(it.unit_price);
+        }
+      }
+    }
+  }
+
+  for (const pb of purchaseBills) {
+    if (pb.status === "voided") continue;
+    for (const it of pb.items || []) {
+      const itemCat = (it.item_category || pb.bill_category) as BillCategory;
+      if (
+        (itemCat === "cement" || itemCat === "rod") &&
+        activeCategory !== "cement" &&
+        activeCategory !== "rod"
+      ) {
+        continue;
+      }
+      const clean = normalizeProductDisplayName(it.item_name || "");
+      if (isIgnorableProductName(clean, it.unit)) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          name: clean,
+          brand: (it.brand || "").trim(),
+          unit: it.unit && it.unit !== "UNIT" ? it.unit : "Pcs",
+          rate: 0,
+          category: itemCat,
+          source: "history",
+          usageCount: 1,
+          lastUsedAt: pb.created_at,
+        });
+      }
+    }
+  }
+
+  const list = Array.from(map.values());
+  list.sort((a, b) => {
+    if (activeCategory) {
+      const aCatMatch = a.category === activeCategory ? 1 : 0;
+      const bCatMatch = b.category === activeCategory ? 1 : 0;
+      if (aCatMatch !== bCatMatch) return bCatMatch - aCatMatch;
+    }
+    const sourceWeight = (s: ProductSuggestionItem["source"]) =>
+      s === "saved" ? 3 : s === "catalog" ? 2 : 1;
+    const swDiff = sourceWeight(b.source) - sourceWeight(a.source);
+    if (swDiff !== 0) return swDiff;
+    if (b.usageCount !== a.usageCount) return b.usageCount - a.usageCount;
+    const tCmp = (b.lastUsedAt || "").localeCompare(a.lastUsedAt || "");
+    if (tCmp !== 0) return tCmp;
+    return a.name.localeCompare(b.name);
+  });
+
+  return list;
+}
+
 /* ---------------- PAYMENT MODES CRUD ---------------- */
 
 const CORE_PAYMENT_MODE_ORDER = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] as const;
@@ -5424,6 +5724,7 @@ registerErpBootstrapCollector(() => ({
   [STORAGE_KEYS.PURCHASE_RETURNS]: getPurchaseReturns(),
   [STORAGE_KEYS.ESTIMATES]: getEstimates(),
   [STORAGE_KEYS.INFLUENCERS]: getInfluencers(),
+  [STORAGE_KEYS.SAVED_PRODUCTS]: getSavedProducts(),
 }));
 
 
