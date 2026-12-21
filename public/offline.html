@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#081224" />
+    <title>Offline | SHRI SAHU SONS</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: radial-gradient(circle at top, #13284b 0%, #081224 70%);
+        color: #f3ede0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: rgba(13, 26, 48, 0.92);
+        border: 1px solid rgba(212, 175, 55, 0.45);
+        border-radius: 20px;
+        padding: 32px 28px;
+        text-align: center;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 72px;
+        height: 72px;
+        border-radius: 18px;
+        margin-bottom: 18px;
+        border: 1px solid rgba(212, 175, 55, 0.4);
+        overflow: hidden;
+      }
+      .badge img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      h1 {
+        font-size: 20px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #fce9a6;
+        margin-bottom: 8px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.6;
+        color: #cbd5e1;
+        margin-bottom: 24px;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px 24px;
+        border: 1px solid rgba(252, 231, 156, 0.6);
+        border-radius: 12px;
+        background: linear-gradient(90deg, #b98722 0%, #e7c25d 50%, #b98722 100%);
+        color: #081224;
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">
+        <img src="/icons/icon-192x192.png" alt="SHRI SAHU SONS" />
+      </div>
+      <h1>You Are Offline</h1>
+      <p>
+        Please check your internet connection to load live inventory, billing, and storefront
+        updates for SHRI SAHU SONS.
+      </p>
+      <button type="button" onclick="window.location.reload()">Try Again</button>
+    </main>
+  </body>
+</html>

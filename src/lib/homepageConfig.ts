@@ -27,6 +27,7 @@ export interface HomepageConfig {
   proprietorCredentials: string;
   proprietorPhotoUrl: string;
   contactPhone: string;
+  whatsappPhone: string;
   social: HomepageSocialConfig;
   updatedAt?: string;
   updatedBy?: string;
@@ -38,7 +39,7 @@ export const DEFAULT_PROPRIETOR_PHOTO_URL = "/images/proprietor-profile.jpg";
 
 export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
   businessName: "SHRI SAHU SONS",
-  tagline: "Best in Class Building Materials Integration",
+  tagline: "Best in Class Building Materials Integrator",
   logoUrl: "",
   heroTitle: "SHRI SAHU SONS",
   proposition: "Smart Mart",
@@ -49,12 +50,13 @@ export const DEFAULT_HOMEPAGE_CONFIG: HomepageConfig = {
     { id: "discounts", label: "Dynamic Discounts" },
     { id: "service", label: "24×7 Service" },
   ],
-  proprietorTitle: "The Precious Pramod",
+  proprietorTitle: "",
   proprietorName: "",
   proprietorCredentialsHeading: "Erudition Credentials",
-  proprietorCredentials: "IA, BA, MA, LLB++",
+  proprietorCredentials: "IA, BA, LLB++",
   proprietorPhotoUrl: DEFAULT_PROPRIETOR_PHOTO_URL,
   contactPhone: "9937639322",
+  whatsappPhone: "7064511922",
   social: {
     facebookLabel: "Shri Sahu Sons",
     facebookUrl: "",
@@ -120,6 +122,14 @@ export function formatPhoneTelHref(rawPhone: string): string | null {
   return cleaned ? `tel:${cleaned}` : null;
 }
 
+export function formatWhatsAppHref(rawPhone: string, message?: string): string | null {
+  const digits = (rawPhone || "").replace(/[^\d]/g, "");
+  if (!digits) return null;
+  const internationalDigits = digits.length === 10 ? `91${digits}` : digits;
+  const base = `https://wa.me/${internationalDigits}`;
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
+}
+
 function cleanText(raw: unknown, fallback: string, maxLen = 160): string {
   if (typeof raw !== "string") return fallback;
   return raw.trim().slice(0, maxLen);
@@ -177,7 +187,11 @@ export function normalizeHomepageConfig(input: unknown): HomepageConfig {
 
   return {
     businessName: cleanRequiredText(raw.businessName, DEFAULT_HOMEPAGE_CONFIG.businessName, 120),
-    tagline: cleanRequiredText(raw.tagline, DEFAULT_HOMEPAGE_CONFIG.tagline, 180),
+    tagline:
+      typeof raw.tagline === "string" &&
+      raw.tagline.trim() === "Best in Class Building Materials Integration"
+        ? DEFAULT_HOMEPAGE_CONFIG.tagline
+        : cleanRequiredText(raw.tagline, DEFAULT_HOMEPAGE_CONFIG.tagline, 180),
     logoUrl: sanitizeImageSource(raw.logoUrl, ""),
     heroTitle: cleanRequiredText(raw.heroTitle, DEFAULT_HOMEPAGE_CONFIG.heroTitle, 120),
     proposition: cleanRequiredText(raw.proposition, DEFAULT_HOMEPAGE_CONFIG.proposition, 120),
@@ -188,7 +202,7 @@ export function normalizeHomepageConfig(input: unknown): HomepageConfig {
       findHighlight("discounts", 1, DEFAULT_HOMEPAGE_CONFIG.highlights[1].label),
       findHighlight("service", 2, DEFAULT_HOMEPAGE_CONFIG.highlights[2].label),
     ],
-    proprietorTitle: cleanRequiredText(
+    proprietorTitle: cleanText(
       raw.proprietorTitle,
       DEFAULT_HOMEPAGE_CONFIG.proprietorTitle,
       80
@@ -206,6 +220,7 @@ export function normalizeHomepageConfig(input: unknown): HomepageConfig {
     ),
     proprietorPhotoUrl: proprietorPhotoCandidate,
     contactPhone: cleanRequiredText(raw.contactPhone, DEFAULT_HOMEPAGE_CONFIG.contactPhone, 32),
+    whatsappPhone: cleanRequiredText(raw.whatsappPhone, DEFAULT_HOMEPAGE_CONFIG.whatsappPhone, 32),
     social: {
       facebookLabel: cleanRequiredText(
         rawSocial.facebookLabel,

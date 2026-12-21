@@ -116,7 +116,7 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>({
     name: "SHRI SAHU SONS",
     shortName: "SSS",
-    tagline: "Best in Class Building Materials Integration",
+    tagline: "Best in Class Building Materials Integrator",
     gstin: "",
     phone: "",
     email: "",
@@ -129,9 +129,10 @@ export default function LoginView({ initialRole = null }: LoginViewProps) {
       ...profile,
       name: profile.name || "SHRI SAHU SONS",
       tagline:
-        profile.tagline === "Building Materials, Cement, Steel & Electricals ERP"
-          ? "Best in Class Building Materials Integration"
-          : profile.tagline || "Best in Class Building Materials Integration",
+        profile.tagline === "Building Materials, Cement, Steel & Electricals ERP" ||
+        profile.tagline === "Best in Class Building Materials Integration"
+          ? "Best in Class Building Materials Integrator"
+          : profile.tagline || "Best in Class Building Materials Integrator",
     });
 
     const session = getClientSession();

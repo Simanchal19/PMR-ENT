@@ -7,6 +7,7 @@ import {
   DEFAULT_HERO_BACKGROUND_URL,
   HomepageConfig,
   formatPhoneTelHref,
+  formatWhatsAppHref,
 } from "@/lib/homepageConfig";
 import { getClientSession } from "@/lib/auth";
 import { AuthUser } from "@/lib/types";
@@ -18,35 +19,73 @@ interface CorporateHomepageProps {
 
 type SocialPlatformKey = "facebook" | "instagram" | "youtube";
 
-function DefaultBrandLogoMark() {
+function IntegratedBrandLockup({
+  businessName,
+  tagline,
+}: {
+  businessName: string;
+  tagline: string;
+}) {
   return (
-    <svg
-      viewBox="0 0 86 44"
-      className="w-11 h-7 sm:w-16 sm:h-9 lg:w-20 lg:h-10 shrink-0 drop-shadow-[0_2px_8px_rgba(212,175,55,0.28)]"
-      fill="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="sssLogoGold" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#FBE69B" />
-          <stop offset="50%" stopColor="#D9AF43" />
-          <stop offset="100%" stopColor="#A9781B" />
-        </linearGradient>
-      </defs>
-      <path d="M62 11V18" stroke="url(#sssLogoGold)" strokeWidth="2.8" strokeLinecap="round" />
-      <path
-        d="M8 24L43 6L78 24"
-        stroke="url(#sssLogoGold)"
-        strokeWidth="3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M14 22V39" stroke="url(#sssLogoGold)" strokeWidth="2.8" strokeLinecap="round" />
-      <rect x="36" y="18" width="5.5" height="5.5" rx="0.6" fill="url(#sssLogoGold)" />
-      <rect x="44" y="18" width="5.5" height="5.5" rx="0.6" fill="url(#sssLogoGold)" />
-      <rect x="36" y="25.5" width="5.5" height="5.5" rx="0.6" fill="url(#sssLogoGold)" />
-      <rect x="44" y="25.5" width="5.5" height="5.5" rx="0.6" fill="url(#sssLogoGold)" />
-    </svg>
+    <div className="inline-flex flex-col items-center min-w-0 max-w-full">
+      {/* Upper Lockup: Architectural Roof + Left Wall + Horizontal Rule + Business Name */}
+      <div className="relative inline-flex items-end pl-[10px] sm:pl-[14px] lg:pl-[15px] pt-[27px] sm:pt-[39px] lg:pt-[42px] pb-[2px] min-w-0 max-w-full">
+        <svg
+          viewBox="0 0 120 68"
+          className="pointer-events-none absolute left-0 top-0 w-[76px] h-[44px] sm:w-[112px] sm:h-[64px] lg:w-[120px] lg:h-[68px] drop-shadow-[0_2px_8px_rgba(212,175,55,0.28)]"
+          fill="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="sssLogoGold" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FCE9A6" />
+              <stop offset="50%" stopColor="#D9AF43" />
+              <stop offset="100%" stopColor="#A9781B" />
+            </linearGradient>
+          </defs>
+          {/* Solid Chimney on Right Roof Slope */}
+          <path d="M72 8H80V21L72 17V8Z" fill="url(#sssLogoGold)" />
+          {/* Left Vertical Wall + Pitched Roof */}
+          <path
+            d="M4 66V33L50 4L104 33"
+            stroke="url(#sssLogoGold)"
+            strokeWidth="3.2"
+            strokeLinecap="square"
+            strokeLinejoin="miter"
+          />
+          {/* 2x2 Window Tucked Under Roof Peak */}
+          <rect x="43" y="15" width="5.5" height="5.5" fill="url(#sssLogoGold)" />
+          <rect x="51.5" y="15" width="5.5" height="5.5" fill="url(#sssLogoGold)" />
+          <rect x="43" y="23" width="5.5" height="5.5" fill="url(#sssLogoGold)" />
+          <rect x="51.5" y="23" width="5.5" height="5.5" fill="url(#sssLogoGold)" />
+        </svg>
+
+        {/* Extending Horizontal Gold Rule from Right Roof Tip across Business Name */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[65px] sm:left-[96px] lg:left-[103px] right-0 top-[20px] sm:top-[30px] lg:top-[32px] h-[1px] sm:h-[1.5px] bg-gradient-to-r from-[#D9AF43] via-[#E8C466] to-[#C9982F]"
+        />
+
+        <span
+          className="relative z-10 font-bold text-[15px] sm:text-[22px] lg:text-[25px] tracking-[0.05em] sm:tracking-[0.06em] uppercase leading-none truncate bg-gradient-to-b from-[#FCE9A6] via-[#E2B74B] to-[#B68324] bg-clip-text text-transparent"
+          style={{ fontFamily: "var(--font-cinzel), serif" }}
+        >
+          {businessName}
+        </span>
+      </div>
+
+      {/* Tagline with Flanking Gold Lines */}
+      <div className="flex items-center justify-center gap-2 sm:gap-3 mt-1 sm:mt-1.5 max-w-full">
+        <span className="hidden sm:block h-[1px] w-8 lg:w-12 bg-gradient-to-r from-transparent to-[#D9AF43] shrink-0" />
+        <p
+          className="text-[10px] sm:text-[13px] lg:text-[14px] text-[#F3EDE0] tracking-[0.02em] font-normal truncate"
+          style={{ fontFamily: "var(--font-playfair), serif" }}
+        >
+          {tagline}
+        </p>
+        <span className="hidden sm:block h-[1px] w-8 lg:w-12 bg-gradient-to-l from-transparent to-[#D9AF43] shrink-0" />
+      </div>
+    </div>
   );
 }
 
@@ -143,6 +182,14 @@ function HighlightIcon({ id }: { id: "brands" | "discounts" | "service" }) {
   );
 }
 
+function WhatsAppIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-4 h-4 sm:w-[18px] sm:h-[18px] fill-current" aria-hidden="true">
+      <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.26-1.38c1.45.79 3.08 1.21 4.78 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.79 14.08c-.24.68-1.41 1.31-1.95 1.39-.5.08-1.13.11-1.82-.11-.42-.13-.96-.31-1.65-.61-2.91-1.25-4.81-4.18-4.96-4.38-.15-.19-1.18-1.57-1.18-3s.75-2.13 1.01-2.42c.26-.29.58-.36.77-.36.19 0 .39 0 .56.01.18.01.42-.07.66.51.24.59.82 2.02.89 2.17.07.15.12.32.02.51-.1.19-.15.32-.29.49-.15.17-.3.38-.43.51-.14.15-.29.31-.12.61.17.3.76 1.25 1.63 2.03 1.12 1 2.07 1.31 2.37 1.46.3.15.47.12.65-.07.17-.2.74-.86.94-1.16.2-.29.4-.24.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.34.07.12.07.7-.17 1.38z" />
+    </svg>
+  );
+}
+
 function FacebookIcon() {
   return (
     <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#1877F2] text-white inline-flex items-center justify-center shrink-0 shadow-xs">
@@ -194,6 +241,11 @@ function getPlatformSearchUrl(platform: SocialPlatformKey, label: string): strin
 
 export default function CorporateHomepage({ config, isPreview = false }: CorporateHomepageProps) {
   const telHref = formatPhoneTelHref(config.contactPhone);
+  const whatsappNumber = config.whatsappPhone || "7064511922";
+  const waHref = formatWhatsAppHref(
+    whatsappNumber,
+    `Hello ${config.businessName}, I would like to enquire about building materials.`
+  );
   const bgSrc = config.backgroundImageUrl || DEFAULT_HERO_BACKGROUND_URL;
 
   const [activeUser, setActiveUser] = useState<AuthUser | null>(null);
@@ -347,36 +399,43 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
             onClick={(e) => {
               if (isPreview) e.preventDefault();
             }}
-            className="flex items-center gap-2.5 sm:gap-4 min-w-0 flex-1 group"
+            className="flex items-center gap-2.5 sm:gap-4 min-w-0 max-w-full group"
           >
             {config.logoUrl ? (
-              <div className="h-9 sm:h-12 max-w-[100px] sm:max-w-[140px] flex items-center justify-center shrink-0 rounded-lg bg-[#0D1A30]/75 border border-[#D4AF37]/40 px-1.5 sm:px-2 py-1 shadow-sm">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={config.logoUrl}
-                  alt={`${config.businessName} Logo`}
-                  className="max-h-7 sm:max-h-10 w-auto object-contain"
-                />
-              </div>
+              <>
+                <div className="h-9 sm:h-12 max-w-[100px] sm:max-w-[140px] flex items-center justify-center shrink-0 rounded-lg bg-[#0D1A30]/75 border border-[#D4AF37]/40 px-1.5 sm:px-2 py-1 shadow-sm">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={config.logoUrl}
+                    alt={`${config.businessName} Logo`}
+                    className="max-h-7 sm:max-h-10 w-auto object-contain"
+                  />
+                </div>
+                <div className="inline-flex flex-col items-center text-center min-w-0 max-w-full">
+                  <div
+                    className="w-full font-bold text-sm sm:text-xl lg:text-[22px] tracking-[0.08em] sm:tracking-[0.14em] uppercase leading-tight truncate bg-gradient-to-b from-[#FCE9A6] via-[#E2B74B] to-[#B68324] bg-clip-text text-transparent text-center"
+                    style={{ fontFamily: "var(--font-cinzel), serif" }}
+                  >
+                    {config.businessName}
+                  </div>
+                  <div className="flex items-center justify-center gap-2 mt-0.5 max-w-full">
+                    <span className="hidden sm:block h-[1px] w-6 bg-gradient-to-r from-transparent to-[#C9A23F]/80 shrink-0" />
+                    <p
+                      className="text-[10px] sm:text-xs text-[#F3EDE0] tracking-[0.02em] font-normal truncate"
+                      style={{ fontFamily: "var(--font-playfair), serif" }}
+                    >
+                      {config.tagline}
+                    </p>
+                    <span className="hidden sm:block h-[1px] w-6 bg-gradient-to-l from-transparent to-[#C9A23F]/80 shrink-0" />
+                  </div>
+                </div>
+              </>
             ) : (
-              <DefaultBrandLogoMark />
+              <IntegratedBrandLockup
+                businessName={config.businessName}
+                tagline={config.tagline}
+              />
             )}
-
-            <div className="min-w-0">
-              <div
-                className="font-bold text-sm sm:text-xl lg:text-[22px] tracking-[0.05em] sm:tracking-[0.06em] uppercase leading-tight truncate bg-gradient-to-b from-[#FCE9A6] via-[#E2B74B] to-[#B68324] bg-clip-text text-transparent"
-                style={{ fontFamily: "var(--font-cinzel), serif" }}
-              >
-                {config.businessName}
-              </div>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="hidden sm:block h-[1px] w-7 bg-gradient-to-r from-transparent to-[#C9A23F]/80 shrink-0" />
-                <p className="text-[10px] sm:text-xs text-[#F3EDE0] tracking-[0.03em] sm:tracking-[0.04em] font-medium truncate">
-                  {config.tagline}
-                </p>
-                <span className="hidden sm:block h-[1px] w-7 bg-gradient-to-l from-transparent to-[#C9A23F]/80 shrink-0" />
-              </div>
-            </div>
           </Link>
 
           {/* Right: Responsive Home Button & Login Button */}
@@ -420,127 +479,122 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
       {/* SECTIONS 2, 3, 4: TWO-COLUMN MAIN CONTENT                         */}
       {/* ================================================================= */}
       <main className="relative z-20 flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-8 lg:px-12 py-4 sm:py-6 lg:py-3 flex items-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-10 items-center">
           {/* LEFT COLUMN: MAIN HERO + THREE HIGHLIGHTS */}
-          <div className="lg:col-span-7 xl:col-span-8 flex flex-col justify-center space-y-5 sm:space-y-6 lg:space-y-5">
-            {/* SECTION 2: MAIN HERO AREA */}
-            <section
-              aria-label="Main Hero"
-              className="space-y-3 sm:space-y-4 lg:space-y-3.5 text-center lg:text-left"
-            >
-              <h1
-                className="font-extrabold uppercase tracking-[0.04em] leading-[1.06] text-[28px] sm:text-5xl lg:text-[50px] xl:text-[60px] bg-gradient-to-b from-[#FFF0B8] via-[#E5B84B] to-[#AD791C] bg-clip-text text-transparent drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
-                style={{ fontFamily: "var(--font-cinzel), serif" }}
+          <div className="lg:col-span-7 flex flex-col items-center lg:items-start justify-center">
+            <div className="w-full max-w-[660px] flex flex-col items-center text-center space-y-5 sm:space-y-6 lg:space-y-5">
+              {/* SECTION 2: MAIN HERO AREA */}
+              <section
+                aria-label="Main Hero"
+                className="w-full space-y-3 sm:space-y-4 lg:space-y-3.5 flex flex-col items-center text-center"
               >
-                {config.heroTitle}
-              </h1>
-
-              {/* Proposition: Smart Mart */}
-              <div className="flex items-center justify-center lg:justify-start gap-3 sm:gap-5">
-                <span className="h-[2px] w-8 sm:w-16 bg-gradient-to-r from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
-                <p
-                  className="text-2xl sm:text-4xl lg:text-[42px] xl:text-[48px] font-semibold italic text-white tracking-wide leading-none drop-shadow-[0_3px_14px_rgba(0,0,0,0.7)]"
-                  style={{ fontFamily: "var(--font-playfair), serif" }}
+                <h1
+                  className="w-full font-extrabold uppercase tracking-[0.05em] sm:tracking-[0.06em] leading-[1.06] text-[28px] sm:text-5xl lg:text-[48px] xl:text-[58px] bg-gradient-to-b from-[#FFF0B8] via-[#E5B84B] to-[#AD791C] bg-clip-text text-transparent drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]"
+                  style={{ fontFamily: "var(--font-cinzel), serif" }}
                 >
-                  {config.proposition}
-                </p>
-                <span className="h-[2px] w-8 sm:w-16 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
-              </div>
+                  {config.heroTitle}
+                </h1>
 
-              {/* USP Ribbon Banner */}
-              <div className="pt-1 flex justify-center lg:justify-start">
-                <div
-                  className="relative inline-flex items-center justify-center max-w-full px-4 sm:px-10 py-2 sm:py-3 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-[#F8E49D]/60"
-                  style={{
-                    background:
-                      "linear-gradient(90deg, #B98722 0%, #E7C25D 25%, #F4D87F 50%, #E7C25D 75%, #B98722 100%)",
-                  }}
-                >
-                  <span
-                    className="text-sm sm:text-xl lg:text-[22px] xl:text-[25px] font-bold italic text-[#0F172A] tracking-wide text-center"
+                {/* Proposition: Smart Mart */}
+                <div className="w-full flex items-center justify-center gap-3 sm:gap-5">
+                  <span className="h-[2px] w-10 sm:w-20 bg-gradient-to-r from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
+                  <p
+                    className="text-2xl sm:text-4xl lg:text-[40px] xl:text-[46px] font-semibold italic text-white tracking-wide leading-none drop-shadow-[0_3px_14px_rgba(0,0,0,0.7)]"
                     style={{ fontFamily: "var(--font-playfair), serif" }}
                   >
-                    {config.usp}
-                  </span>
+                    {config.proposition}
+                  </p>
+                  <span className="h-[2px] w-10 sm:w-20 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#F3D37A] rounded-full" />
                 </div>
-              </div>
-            </section>
 
-            {/* SECTION 3: BUSINESS HIGHLIGHTS (3 HORIZONTAL HIGHLIGHTS) */}
-            <section aria-label="Business Highlights" className="pt-1 sm:pt-2 lg:pt-3">
-              <div className="grid grid-cols-3 gap-2 sm:gap-0 max-w-2xl mx-auto lg:mx-0">
-                {config.highlights.map((item, idx) => (
+                {/* USP Ribbon Banner */}
+                <div className="pt-1 w-full flex justify-center">
                   <div
-                    key={item.id}
-                    className={`flex flex-col items-center justify-start text-center px-1.5 sm:px-3 py-1.5 sm:py-2 transition-transform duration-300 hover:-translate-y-0.5 ${
-                      idx > 0 ? "border-l border-[#D4AF37]/35 sm:border-[#D4AF37]/45" : ""
-                    }`}
+                    className="relative inline-flex items-center justify-center w-full max-w-[580px] px-5 sm:px-10 py-2.5 sm:py-3 rounded-sm shadow-[0_12px_32px_rgba(0,0,0,0.5)] border border-[#F8E49D]/60"
+                    style={{
+                      background:
+                        "linear-gradient(90deg, #B98722 0%, #E7C25D 25%, #F4D87F 50%, #E7C25D 75%, #B98722 100%)",
+                    }}
                   >
-                    <div className="w-12 h-12 sm:w-16 sm:h-16 xl:w-[70px] xl:h-[70px] rounded-full bg-[#091426]/90 border-2 border-[#D4AF37] shadow-[0_0_24px_rgba(212,175,55,0.22)] flex items-center justify-center mb-2">
-                      <HighlightIcon id={item.id} />
-                    </div>
                     <span
-                      className="text-xs sm:text-[15px] xl:text-base font-semibold text-[#F7F1E3] tracking-wide leading-snug"
+                      className="text-sm sm:text-xl lg:text-[21px] xl:text-[24px] font-bold italic text-[#0F172A] tracking-wide text-center"
                       style={{ fontFamily: "var(--font-playfair), serif" }}
                     >
-                      {item.label}
+                      {config.usp}
                     </span>
                   </div>
-                ))}
-              </div>
-            </section>
+                </div>
+              </section>
+
+              {/* SECTION 3: BUSINESS HIGHLIGHTS (3 HORIZONTAL HIGHLIGHTS - hidden on mobile) */}
+              <section aria-label="Business Highlights" className="hidden sm:block w-full pt-1 sm:pt-2 lg:pt-3">
+                <div className="grid grid-cols-3 gap-2 sm:gap-0 w-full max-w-[600px] mx-auto">
+                  {config.highlights.map((item, idx) => (
+                    <div
+                      key={item.id}
+                      className={`flex flex-col items-center justify-start text-center px-1.5 sm:px-3 py-1.5 sm:py-2 transition-transform duration-300 hover:-translate-y-0.5 ${
+                        idx > 0 ? "border-l border-[#D4AF37]/35 sm:border-[#D4AF37]/45" : ""
+                      }`}
+                    >
+                      <div className="w-12 h-12 sm:w-16 sm:h-16 xl:w-[70px] xl:h-[70px] rounded-full bg-[#091426]/90 border-2 border-[#D4AF37] shadow-[0_0_24px_rgba(212,175,55,0.22)] flex items-center justify-center mb-2">
+                        <HighlightIcon id={item.id} />
+                      </div>
+                      <span
+                        className="text-xs sm:text-[15px] xl:text-base font-semibold text-[#F7F1E3] tracking-wide leading-snug"
+                        style={{ fontFamily: "var(--font-playfair), serif" }}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
           </div>
 
           {/* RIGHT COLUMN: SECTION 4 - PRINCIPAL PROPRIETOR PROFILE CARD */}
-          <div className="lg:col-span-5 xl:col-span-4 flex justify-center lg:justify-end">
+          <div className="lg:col-span-5 flex justify-center">
             <aside
               aria-label="Principal Proprietor Profile"
-              className="w-full max-w-[285px] sm:max-w-[310px] lg:max-w-[285px] xl:max-w-[305px] rounded-[20px] p-[3px] shadow-[0_26px_64px_rgba(0,0,0,0.72)] transition-transform duration-300 hover:-translate-y-0.5"
+              className="w-full max-w-[320px] sm:max-w-[390px] lg:max-w-[385px] xl:max-w-[440px] rounded-[20px] p-[3px] shadow-[0_26px_64px_rgba(0,0,0,0.72)] transition-transform duration-300 hover:-translate-y-0.5"
               style={{
                 background:
                   "linear-gradient(155deg, #FCE79C 0%, #C6952D 45%, #8D6517 75%, #E7C35F 100%)",
               }}
             >
               <div className="rounded-[17px] overflow-hidden bg-gradient-to-b from-[#FAF5E9] via-[#F5EEDB] to-[#EDE2C9] border border-[#8E6718]/30 flex flex-col items-center text-center">
-                {/* Portrait Frame (flush edge-to-edge inside gold border with zero extra padding) */}
-                <div className="w-full aspect-square overflow-hidden bg-[#FAF5E9] flex items-center justify-center relative">
+                {/* 4:3 Portrait Frame (keeps full photo & text visible with seamless ambient fill) */}
+                <div className="w-full aspect-[4/3] overflow-hidden bg-[#D9F0FF] flex items-center justify-center relative">
                   {config.proprietorPhotoUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={config.proprietorPhotoUrl}
-                      alt={config.proprietorName || config.proprietorTitle}
-                      className="w-full h-full object-cover"
-                    />
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={config.proprietorPhotoUrl}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-lg opacity-85 pointer-events-none"
+                      />
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={config.proprietorPhotoUrl}
+                        alt={config.proprietorName || "Principal Proprietor"}
+                        className="relative z-10 w-full h-full object-contain"
+                      />
+                    </>
                   ) : (
-                    <div className="flex flex-col items-center justify-center text-[#7A6642]/75 px-4">
+                    <div className="flex flex-col items-center justify-center text-[#7A6642]/75 px-4 bg-[#FAF5E9] w-full h-full">
                       <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#C9A23F]/18 border border-[#C9A23F]/40 flex items-center justify-center mb-2">
                         <User className="w-8 h-8 sm:w-10 sm:h-10 text-[#8F6D29]/75" />
                       </div>
                       <span className="text-[10px] sm:text-[11px] uppercase tracking-[0.16em] font-semibold text-[#7A6642]/80">
-                        {config.proprietorTitle}
+                        Principal Proprietor
                       </span>
                     </div>
                   )}
                 </div>
 
-                {/* Principal Proprietor Gold Ribbon (full width, flush beneath portrait) */}
-                <div
-                  className="w-full py-1.5 px-3 border-y border-[#8E6718]/35 shadow-sm"
-                  style={{
-                    background:
-                      "linear-gradient(90deg, #B68420 0%, #DFB953 28%, #EDD074 50%, #DFB953 72%, #B68420 100%)",
-                  }}
-                >
-                  <span
-                    className="text-xs sm:text-sm font-bold text-[#141A24] tracking-wide block"
-                    style={{ fontFamily: "var(--font-playfair), serif" }}
-                  >
-                    {config.proprietorTitle}
-                  </span>
-                </div>
-
                 {/* Proprietor Name (only displayed when entered by owner) & Credentials */}
-                <div className="w-full py-2.5 px-3 space-y-1">
+                <div className="w-full py-3 sm:py-3.5 px-4 space-y-1.5 border-t border-[#8E6718]/25">
                   {config.proprietorName && (
                     <div
                       className="text-base sm:text-lg font-bold text-[#111827] tracking-tight leading-snug"
@@ -552,7 +606,7 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
 
                   {config.proprietorCredentialsHeading && (
                     <div
-                      className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.12em] text-[#8D6517]"
+                      className="text-xs sm:text-[13px] font-bold uppercase tracking-[0.12em] text-[#8D6517]"
                       style={{ fontFamily: "var(--font-playfair), serif" }}
                     >
                       {config.proprietorCredentialsHeading}
@@ -634,8 +688,23 @@ export default function CorporateHomepage({ config, isPreview = false }: Corpora
         )}
 
         <div className="w-full rounded-2xl lg:rounded-full bg-[#090F1A]/92 backdrop-blur-md border border-[#C9A23F]/60 shadow-[0_14px_40px_rgba(0,0,0,0.65)] px-4 sm:px-7 py-2.5 sm:py-3 flex flex-col md:flex-row items-center justify-between gap-2.5 md:gap-4">
-          {/* Phone Number */}
-          <div className="flex items-center justify-center shrink-0">
+          {/* WhatsApp & Phone Number */}
+          <div className="flex items-center justify-center gap-2.5 sm:gap-3 shrink-0">
+            {waHref && (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (isPreview) e.preventDefault();
+                }}
+                aria-label={`Chat on WhatsApp (${whatsappNumber})`}
+                title={`WhatsApp ${whatsappNumber}`}
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white flex items-center justify-center shadow-sm hover:scale-105 transition-all"
+              >
+                <WhatsAppIcon />
+              </a>
+            )}
             {telHref ? (
               <a
                 href={telHref}
