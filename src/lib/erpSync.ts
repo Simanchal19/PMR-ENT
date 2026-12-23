@@ -19,6 +19,7 @@ export const SYNC_COLLECTION_KEYS = [
   "tpm_estimates_v1",
   "tpm_influencers_v1",
   "tpm_saved_products_v1",
+  "tpm_customer_discounts_v1",
 ] as const;
 
 export const SYNC_SINGLETON_KEYS = [

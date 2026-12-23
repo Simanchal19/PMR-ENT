@@ -28,7 +28,8 @@ import {
   CalendarDays,
   UserPlus,
   ArrowLeftRight,
-  Contact2
+  Contact2,
+  BadgePercent
 } from "lucide-react";
 import { getBusinessProfile, getReturns, getStoredUserRole } from "@/lib/storage";
 import { UserRole, AuthUser, BusinessProfile } from "@/lib/types";
@@ -211,6 +212,7 @@ export default function Sidebar() {
     const isDashActive = isNavItemActive("/dashboard");
     const isDailyRecordsActive = isNavItemActive("/daily-records");
     const isPaymentGatewayActive = isNavItemActive("/payment-gateway");
+    const isDiscountsActive = isNavItemActive("/discounts");
     const isRegisterCustomerActive = isNavItemActive("/customers/new");
     const isInfluencersActive = isNavItemActive("/influencers");
     return (
@@ -273,6 +275,24 @@ export default function Sidebar() {
             <div className="flex items-center gap-2.5 min-w-0">
               <ArrowLeftRight className={`w-4 h-4 shrink-0 ${isPaymentGatewayActive ? "text-white" : "text-slate-400"}`} />
               {!isCollapsedRail && <span className="truncate">Payment Gateway</span>}
+            </div>
+          </Link>
+          <Link
+            href="/discounts"
+            title="Customer Discounts"
+            onClick={closeMobileOnNav ? () => setMobileOpen(false) : undefined}
+            data-testid="nav-customer-discounts"
+            className={`flex items-center ${
+              isCollapsedRail ? "justify-center px-0 py-2.5" : "justify-between px-3 py-2"
+            } rounded-lg text-xs font-medium transition-colors ${
+              isDiscountsActive
+                ? "bg-blue-600 text-white shadow-sm font-semibold"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <BadgePercent className={`w-4 h-4 shrink-0 ${isDiscountsActive ? "text-white" : "text-slate-400"}`} />
+              {!isCollapsedRail && <span className="truncate">Discounts</span>}
             </div>
           </Link>
           <Link

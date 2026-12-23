@@ -671,6 +671,21 @@ export interface ProductSuggestionItem {
   lastUsedAt?: string;
 }
 
+export interface CustomerDiscount {
+  id: string;
+  discount_number: string; // e.g. DSC-001-2026
+  discount_date: string; // YYYY-MM-DD
+  customer_id: string;
+  customer_name: string;
+  amount: number;
+  reason?: string;
+  notes?: string;
+  status: 'posted' | 'voided';
+  created_by?: string;
+  created_at: string;
+  updated_at?: string;
+}
+
 
 
 

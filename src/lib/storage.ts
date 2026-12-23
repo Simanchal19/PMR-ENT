@@ -37,6 +37,7 @@ import {
   InfluencerSegment,
   SavedProductEntry,
   ProductSuggestionItem,
+  CustomerDiscount,
 } from "./types";
 import { DateRange, isDateInRange } from "./period";
 import {
@@ -71,6 +72,7 @@ const STORAGE_KEYS = {
   ESTIMATES: "tpm_estimates_v1",
   INFLUENCERS: "tpm_influencers_v1",
   SAVED_PRODUCTS: "tpm_saved_products_v1",
+  CUSTOMER_DISCOUNTS: "tpm_customer_discounts_v1",
 };
 
 // Safe browser local-storage check
@@ -1132,6 +1134,7 @@ export interface CustomerOutstandingRow {
   total_bills: number;
   bill_count: number;
   approved_returns: number;
+  total_discounts: number;
   payments_allocated: number;
   unallocated_credits: number;
   total_payments: number;
@@ -1179,6 +1182,7 @@ export function calculateCustomerOutstanding(asOfDate?: string): OutstandingSumm
   const bills = getBills().filter(b => b.status === "posted" && isDateInRange(b.bill_date, range));
   const payments = getPayments().filter(p => p.status === "posted" && isDateInRange(p.payment_date, range));
   const returns = getReturns().filter(r => isApprovedReturn(r) && isDateInRange(r.return_date, range));
+  const discounts = getCustomerDiscounts().filter(d => d.status !== "voided" && isDateInRange(d.discount_date, range));
 
   const rowsById = new Map<string, CustomerOutstandingRow>();
   const idByName = new Map<string, string>();
@@ -1193,6 +1197,7 @@ export function calculateCustomerOutstanding(asOfDate?: string): OutstandingSumm
     total_bills: 0,
     bill_count: 0,
     approved_returns: 0,
+    total_discounts: 0,
     payments_allocated: 0,
     unallocated_credits: 0,
     total_payments: 0,
@@ -1251,6 +1256,12 @@ export function calculateCustomerOutstanding(asOfDate?: string): OutstandingSumm
     }
   }
 
+  for (const d of discounts) {
+    const row = rowFor(d.customer_id, d.customer_name);
+    row.total_discounts += d.amount || 0;
+    touch(row, d.discount_date);
+  }
+
   const seenPayments = new Set<string>();
   for (const p of payments) {
     const key = p.id || p.receipt_number;
@@ -1300,12 +1311,12 @@ export function calculateCustomerOutstanding(asOfDate?: string): OutstandingSumm
   }
 
   rowsById.forEach((row) => {
-    row.bill_receivable = row.opening_balance + row.total_bills - row.approved_returns - row.payments_allocated;
+    row.bill_receivable = row.opening_balance + row.total_bills - row.approved_returns - row.total_discounts - row.payments_allocated;
     row.net_balance = row.bill_receivable - row.unallocated_credits;
     row.outstanding = row.net_balance > MONEY_EPSILON ? row.net_balance : 0;
     row.advance = row.net_balance < -MONEY_EPSILON ? -row.net_balance : 0;
 
-    const credits = row.approved_returns + row.total_payments;
+    const credits = row.approved_returns + row.total_discounts + row.total_payments;
     const hasActivity = row.bill_count > 0 || credits > 0 || Math.abs(row.opening_balance) > MONEY_EPSILON;
     if (!hasActivity) row.status = "no_activity";
     else if (row.advance > 0) row.status = "advance";
@@ -5704,6 +5715,201 @@ export function createInfluencer(
   return created;
 }
 
+/* ---------------- CUSTOMER DISCOUNTS GIVEN ---------------- */
+
+export function getCustomerDiscounts(): CustomerDiscount[] {
+  return readMemoryCollection<CustomerDiscount>(STORAGE_KEYS.CUSTOMER_DISCOUNTS, () => []);
+}
+
+export function saveCustomerDiscounts(discounts: CustomerDiscount[]): void {
+  persistSyncedCollection(STORAGE_KEYS.CUSTOMER_DISCOUNTS, discounts);
+}
+
+export function generateDiscountNumber(existing?: CustomerDiscount[]): string {
+  const list = existing || getCustomerDiscounts();
+  const year = new Date().getFullYear();
+  const maxNum = list.reduce((max, item) => {
+    const match =
+      (item.discount_number || "").match(/^DSC-(\d+)(?:-\d{4})?$/i) ||
+      (item.discount_number || "").match(/(\d+)/);
+    const num = match ? parseInt(match[1], 10) : 0;
+    return Number.isFinite(num) && num > max ? num : max;
+  }, 0);
+  const nextNum = Math.max(maxNum + 1, list.length + 1);
+  return `DSC-${nextNum.toString().padStart(3, "0")}-${year}`;
+}
+
+export function createCustomerDiscount(
+  data: {
+    customer_id: string;
+    customer_name: string;
+    discount_date: string;
+    amount: number;
+    reason?: string;
+    notes?: string;
+  },
+  actor?: string
+): CustomerDiscount {
+  const validDate = assertValidTransactionDate(data.discount_date, {
+    label: "Discount Date",
+  });
+  const amt = Math.round((Number(data.amount) || 0) * 100) / 100;
+  if (!(amt > 0)) {
+    throw new Error("Discount amount must be greater than ₹0.");
+  }
+
+  const discounts = getCustomerDiscounts();
+  const discountNumber = generateDiscountNumber(discounts);
+  const nowIso = new Date().toISOString();
+
+  const created: CustomerDiscount = {
+    id: `disc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    discount_number: discountNumber,
+    discount_date: validDate,
+    customer_id: data.customer_id,
+    customer_name: data.customer_name,
+    amount: amt,
+    reason: data.reason?.trim() || undefined,
+    notes: data.notes?.trim() || undefined,
+    status: "posted",
+    created_by: actor || "System User",
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  discounts.unshift(created);
+  saveCustomerDiscounts(discounts);
+
+  // Reduce customer ledger due balance immediately
+  const customers = getCustomers();
+  const custIdx = customers.findIndex((c) => c.id === created.customer_id);
+  if (custIdx >= 0) {
+    customers[custIdx].current_balance =
+      Math.round(((customers[custIdx].current_balance || 0) - amt) * 100) / 100;
+    saveCustomers(customers);
+  }
+
+  addAuditLog({
+    action: "CREATE_CUSTOMER_DISCOUNT",
+    entity: `${discountNumber} (${created.customer_name})`,
+    actor: actor || "System User",
+    notes: `Gave discount of ₹${amt.toFixed(2)} to ${created.customer_name} on ${validDate}${created.reason ? ` (${created.reason})` : ""}.`,
+  });
+
+  return created;
+}
+
+export function updateCustomerDiscount(
+  discountId: string,
+  updates: {
+    customer_id: string;
+    customer_name: string;
+    discount_date: string;
+    amount: number;
+    reason?: string;
+    notes?: string;
+  },
+  actor?: string
+): { success: boolean; discount?: CustomerDiscount; error?: string } {
+  const discounts = getCustomerDiscounts();
+  const idx = discounts.findIndex((d) => d.id === discountId);
+  if (idx === -1) {
+    return { success: false, error: "Discount record not found." };
+  }
+
+  const dateCheck = validateTransactionDate(updates.discount_date, {
+    label: "Discount Date",
+  });
+  if (!dateCheck.ok) {
+    return { success: false, error: dateCheck.error };
+  }
+
+  const amt = Math.round((Number(updates.amount) || 0) * 100) / 100;
+  if (!(amt > 0)) {
+    return { success: false, error: "Discount amount must be greater than ₹0." };
+  }
+
+  const existing = discounts[idx];
+  const updated: CustomerDiscount = {
+    ...existing,
+    customer_id: updates.customer_id,
+    customer_name: updates.customer_name,
+    discount_date: dateCheck.ymd,
+    amount: amt,
+    reason: updates.reason?.trim() || undefined,
+    notes: updates.notes?.trim() || undefined,
+    updated_at: new Date().toISOString(),
+  };
+
+  discounts[idx] = updated;
+  saveCustomerDiscounts(discounts);
+
+  // Reconcile customer balances
+  const customers = getCustomers();
+  if (existing.customer_id === updated.customer_id) {
+    const custIdx = customers.findIndex((c) => c.id === updated.customer_id);
+    if (custIdx >= 0) {
+      const delta = amt - (existing.amount || 0);
+      customers[custIdx].current_balance =
+        Math.round(((customers[custIdx].current_balance || 0) - delta) * 100) / 100;
+      saveCustomers(customers);
+    }
+  } else {
+    const oldIdx = customers.findIndex((c) => c.id === existing.customer_id);
+    if (oldIdx >= 0) {
+      customers[oldIdx].current_balance =
+        Math.round(((customers[oldIdx].current_balance || 0) + (existing.amount || 0)) * 100) / 100;
+    }
+    const newIdx = customers.findIndex((c) => c.id === updated.customer_id);
+    if (newIdx >= 0) {
+      customers[newIdx].current_balance =
+        Math.round(((customers[newIdx].current_balance || 0) - amt) * 100) / 100;
+    }
+    saveCustomers(customers);
+  }
+
+  addAuditLog({
+    action: "UPDATE_CUSTOMER_DISCOUNT",
+    entity: `${updated.discount_number} (${updated.customer_name})`,
+    actor: actor || "System User",
+    notes: `Updated discount #${updated.discount_number}: ₹${(existing.amount || 0).toFixed(2)} -> ₹${amt.toFixed(2)}.`,
+  });
+
+  return { success: true, discount: updated };
+}
+
+export function deleteCustomerDiscount(
+  discountId: string,
+  actor?: string
+): { success: boolean; error?: string } {
+  const discounts = getCustomerDiscounts();
+  const idx = discounts.findIndex((d) => d.id === discountId);
+  if (idx === -1) {
+    return { success: false, error: "Discount record not found." };
+  }
+
+  const existing = discounts[idx];
+  discounts.splice(idx, 1);
+  saveCustomerDiscounts(discounts);
+
+  const customers = getCustomers();
+  const custIdx = customers.findIndex((c) => c.id === existing.customer_id);
+  if (custIdx >= 0) {
+    customers[custIdx].current_balance =
+      Math.round(((customers[custIdx].current_balance || 0) + (existing.amount || 0)) * 100) / 100;
+    saveCustomers(customers);
+  }
+
+  addAuditLog({
+    action: "DELETE_CUSTOMER_DISCOUNT",
+    entity: `${existing.discount_number} (${existing.customer_name})`,
+    actor: actor || "System User",
+    notes: `Deleted discount #${existing.discount_number} (₹${(existing.amount || 0).toFixed(2)}) for ${existing.customer_name}.`,
+  });
+
+  return { success: true };
+}
+
 registerErpBootstrapCollector(() => ({
   [STORAGE_KEYS.CUSTOMERS]: getCustomers(),
   [STORAGE_KEYS.BILLS]: getBills(),
@@ -5725,6 +5931,7 @@ registerErpBootstrapCollector(() => ({
   [STORAGE_KEYS.ESTIMATES]: getEstimates(),
   [STORAGE_KEYS.INFLUENCERS]: getInfluencers(),
   [STORAGE_KEYS.SAVED_PRODUCTS]: getSavedProducts(),
+  [STORAGE_KEYS.CUSTOMER_DISCOUNTS]: getCustomerDiscounts(),
 }));
 
 

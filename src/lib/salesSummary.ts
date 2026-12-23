@@ -2,6 +2,7 @@ import {
   addAuditLog,
   getBills,
   getCustomers,
+  getCustomerDiscounts,
   getPayments,
   getReturns,
   getStoredUserRole,
@@ -593,6 +594,7 @@ export function calculateSalesSummary(
   const allCustomers = getCustomers();
   const allBills = getBills().filter((b) => b.status === "posted");
   const allReturns = getReturns().filter((r) => isApprovedReturn(r));
+  const allDiscounts = getCustomerDiscounts().filter((d) => d.status !== "voided");
 
   // Deduplicate posted payments once to prevent double counting
   const seenPayments = new Set<string>();
@@ -624,6 +626,7 @@ export function calculateSalesSummary(
     period_paid_total: number;
     lifetime_purchase_total: number;
     lifetime_returns_total: number;
+    lifetime_discounts_total: number;
     lifetime_paid_total: number;
     bill_count: number;
     lifetime_bill_count: number;
@@ -655,6 +658,7 @@ export function calculateSalesSummary(
     period_paid_total: 0,
     lifetime_purchase_total: 0,
     lifetime_returns_total: 0,
+    lifetime_discounts_total: 0,
     lifetime_paid_total: 0,
     bill_count: 0,
     lifetime_bill_count: 0,
@@ -757,6 +761,11 @@ export function calculateSalesSummary(
     }
   }
 
+  for (const d of allDiscounts) {
+    const acc = accFor(d.customer_id, d.customer_name);
+    acc.lifetime_discounts_total += Number(d.amount) || 0;
+  }
+
   // 4. Finalize customer rows
   const customerRows: CustomerSalesSummaryRow[] = [];
   let repeatCustomers = 0;
@@ -772,7 +781,7 @@ export function calculateSalesSummary(
     const lifetimeNetBilled =
       acc.lifetime_purchase_total - acc.lifetime_returns_total;
     const outstandingBalance =
-      acc.opening_balance + lifetimeNetBilled - acc.lifetime_paid_total;
+      acc.opening_balance + lifetimeNetBilled - acc.lifetime_discounts_total - acc.lifetime_paid_total;
 
     // Include customers who had activity in the selected period
     const hasPeriodActivity =
@@ -984,9 +993,12 @@ export function getCustomerSalesProfile(
   }
 
   const totalPaid = customerPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+  const totalDiscounts = getCustomerDiscounts()
+    .filter((d) => d.status !== "voided" && matchesCustomer(d.customer_id, d.customer_name))
+    .reduce((s, d) => s + (Number(d.amount) || 0), 0);
   const lifetimePurchase = lifetimeGross - lifetimeReturns;
   const outstandingBalance =
-    (customer?.opening_balance || 0) + lifetimePurchase - totalPaid;
+    (customer?.opening_balance || 0) + lifetimePurchase - totalDiscounts - totalPaid;
 
   const positiveCatSum = SUMMARY_CATEGORY_DEFINITIONS.reduce(
     (s, d) => s + Math.max(0, catNet[d.id]),

@@ -8,6 +8,7 @@ import {
   getBills, 
   getPayments, 
   getReturns,
+  getCustomerDiscounts,
   getCustomerUnallocatedPayments,
   getCustomerOutstandingBills,
   getPaymentConfirmedAmount,
@@ -25,7 +26,7 @@ import OpeningBalanceField, {
   splitSignedOpeningBalance,
   toSignedOpeningBalance,
 } from "@/components/customers/OpeningBalanceField";
-import { Customer, Bill, Payment, SalesReturn, UserRole, BusinessProfile } from "@/lib/types";
+import { Customer, Bill, Payment, SalesReturn, CustomerDiscount, UserRole, BusinessProfile } from "@/lib/types";
 import { formatCurrency, formatDate, getCategoryConfig } from "@/lib/utils";
 import { exportElementToPdf } from "@/lib/pdfExport";
 import { 
@@ -44,6 +45,7 @@ export default function CustomersPage() {
   const [customerBills, setCustomerBills] = useState<Bill[]>([]);
   const [customerPayments, setCustomerPayments] = useState<Payment[]>([]);
   const [customerReturns, setCustomerReturns] = useState<SalesReturn[]>([]);
+  const [customerDiscounts, setCustomerDiscounts] = useState<CustomerDiscount[]>([]);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
   const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(getBusinessProfile());
 
@@ -111,8 +113,9 @@ export default function CustomersPage() {
     const allBills = getBills();
     const allPayments = getPayments();
     const allReturns = getReturns().filter(r => r.status === "approved" || r.is_verified);
+    const allDiscounts = getCustomerDiscounts().filter(d => d.status !== "voided");
 
-    // Reconcile customer balances with bills, payments, and returns
+    // Reconcile customer balances with bills, payments, returns, and discounts
     let modified = false;
     const reconciled = list.map(c => {
       const bSum = allBills
@@ -124,8 +127,11 @@ export default function CustomersPage() {
       const rSum = allReturns
         .filter(r => r.customer_id === c.id || r.customer_name === c.name)
         .reduce((acc, r) => acc + (r.amount || 0), 0);
+      const dSum = allDiscounts
+        .filter(d => d.customer_id === c.id || d.customer_name === c.name)
+        .reduce((acc, d) => acc + (d.amount || 0), 0);
 
-      const computedBal = (c.opening_balance || 0) + bSum - pSum - rSum;
+      const computedBal = Math.round(((c.opening_balance || 0) + bSum - pSum - rSum - dSum) * 100) / 100;
       if (c.total_bills_amount !== bSum || c.total_paid_amount !== pSum || c.current_balance !== computedBal) {
         modified = true;
         return {
@@ -161,9 +167,11 @@ export default function CustomersPage() {
     const bills = getBills().filter(b => b.status !== "voided" && (b.customer_id === cust.id || b.customer_name === cust.name));
     const payments = getPayments().filter(p => p.status !== "voided" && (p.customer_id === cust.id || p.customer_name === cust.name));
     const returns = getReturns().filter(r => (r.customer_id === cust.id || r.customer_name === cust.name) && (r.status === "approved" || r.is_verified));
+    const discounts = getCustomerDiscounts().filter(d => d.status !== "voided" && (d.customer_id === cust.id || d.customer_name === cust.name));
     setCustomerBills(bills);
     setCustomerPayments(payments);
     setCustomerReturns(returns);
+    setCustomerDiscounts(discounts);
   };
 
   useEffect(() => {
@@ -172,9 +180,11 @@ export default function CustomersPage() {
       const bills = getBills().filter(b => b.status !== "voided" && (b.customer_id === selectedCustomer.id || b.customer_name === selectedCustomer.name));
       const payments = getPayments().filter(p => p.status !== "voided" && (p.customer_id === selectedCustomer.id || p.customer_name === selectedCustomer.name));
       const returns = getReturns().filter(r => (r.customer_id === selectedCustomer.id || r.customer_name === selectedCustomer.name) && (r.status === "approved" || r.is_verified));
+      const discounts = getCustomerDiscounts().filter(d => d.status !== "voided" && (d.customer_id === selectedCustomer.id || d.customer_name === selectedCustomer.name));
       setCustomerBills(bills);
       setCustomerPayments(payments);
       setCustomerReturns(returns);
+      setCustomerDiscounts(discounts);
     }
   }, [customers, selectedCustomer]);
 
@@ -199,7 +209,7 @@ export default function CustomersPage() {
       id: string;
       date: string;
       rawDate: string;
-      type: "BILL" | "PAYMENT" | "RETURN";
+      type: "BILL" | "PAYMENT" | "RETURN" | "DISCOUNT";
       docNumber: string;
       category: string;
       particulars: string;
@@ -341,6 +351,22 @@ export default function CustomersPage() {
       });
     }
 
+    // 4. Discounts Allowed (Credits)
+    for (const d of customerDiscounts) {
+      list.push({
+        id: d.id,
+        date: d.discount_date ? formatDate(d.discount_date) : formatDate(d.created_at),
+        rawDate: d.discount_date || d.created_at || "",
+        type: "DISCOUNT",
+        docNumber: `Disc #${d.discount_number}`,
+        category: "DISCOUNT",
+        particulars: `Discount Given${d.reason ? ` — ${d.reason}` : ""}${d.notes ? ` • ${d.notes}` : ""}`,
+        debit: 0,
+        credit: d.amount || 0,
+        balance: 0,
+      });
+    }
+
     // Sort chronologically ascending by rawDate
     list.sort((a, b) => a.rawDate.localeCompare(b.rawDate));
 
@@ -352,7 +378,7 @@ export default function CustomersPage() {
     }
 
     return list;
-  }, [selectedCustomer, customerBills, customerPayments, customerReturns]);
+  }, [selectedCustomer, customerBills, customerPayments, customerReturns, customerDiscounts]);
 
   const unallocatedPayments = useMemo(() => {
     if (!selectedCustomer) return [];
@@ -1073,6 +1099,8 @@ export default function CustomersPage() {
                                             ? "bg-blue-100 text-blue-800"
                                             : e.type === "PAYMENT"
                                             ? "bg-emerald-100 text-emerald-800"
+                                            : e.type === "DISCOUNT"
+                                            ? "bg-amber-100 text-amber-800"
                                             : "bg-purple-100 text-purple-800"
                                         }`}>
                                           {e.category}
