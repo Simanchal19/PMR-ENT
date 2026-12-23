@@ -24,7 +24,7 @@ import {
   generateNextInfluencerSssId,
   createInfluencer,
 } from "@/lib/storage";
-import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer, DynamicDiscountType, PurchaseBill, SavedProductEntry, ProductSuggestionItem } from "@/lib/types";
+import { Customer, BillCategory, Bill, BillItem, CementBrand, RodSize, HardwareItem, StockItemSummary, Influencer, PurchaseBill, SavedProductEntry, ProductSuggestionItem } from "@/lib/types";
 import { formatCurrency, formatDate, getTodayDateString, generateBillNumber, BILL_CATEGORIES, getCategoryConfig } from "@/lib/utils";
 import { calculateSalesBillTotals, parseDynamicDiscountsJson, round2 } from "@/lib/billCalculations";
 import { validateTransactionDate, formatDisplayDate } from "@/lib/dateUtils";
@@ -67,8 +67,7 @@ import {
   RefreshCw,
   Clock,
   Info,
-  Check,
-  Tag
+  Check
 } from "lucide-react";
 import RegisterInfluencerModal, {
   RegisterInfluencerPayload,
@@ -134,13 +133,6 @@ interface DailyItemInput {
   qty: any;
   rate: any;
   amount: number;
-}
-
-interface DynamicDiscountRowInput {
-  id: string;
-  label: string;
-  type: DynamicDiscountType;
-  value: string;
 }
 
 const createEmptyDailyRow = (): DailyItemInput => ({
@@ -297,8 +289,7 @@ export default function CreateBillPage() {
   const [labourStaffStockRate, setLabourStaffStockRate] = useState("");
   const [transportCost, setTransportCost] = useState("");
 
-  // Dynamic Sequential Discounts & Round-Off State
-  const [dynamicDiscounts, setDynamicDiscounts] = useState<DynamicDiscountRowInput[]>([]);
+  // Round-Off State
   const [enableRoundOff, setEnableRoundOff] = useState<boolean>(true);
 
   // Responsive breakpoint detection (< 768px) to render mobile stacked item cards cleanly
@@ -369,29 +360,6 @@ export default function CreateBillPage() {
     }
     const tCost = bill.transport_amount ?? transportItem?.total_amount ?? 0;
     setTransportCost(tCost > 0 ? String(tCost) : "");
-
-    const parsedDiscounts = parseDynamicDiscountsJson(bill.dynamic_discounts_json);
-    if (parsedDiscounts.length > 0) {
-      setDynamicDiscounts(
-        parsedDiscounts.map((d) => ({
-          id: d.id,
-          label: d.label,
-          type: d.type,
-          value: String(d.value),
-        }))
-      );
-    } else if ((bill.discount_amount || 0) > 0) {
-      setDynamicDiscounts([
-        {
-          id: "disc-edit-1",
-          label: "Discount",
-          type: "flat",
-          value: String(bill.discount_amount),
-        },
-      ]);
-    } else {
-      setDynamicDiscounts([]);
-    }
 
     if (bill.round_off_amount !== undefined) {
       setEnableRoundOff(
@@ -921,13 +889,7 @@ export default function CreateBillPage() {
         labourExtraLoad: extraLoadTotal,
         staffStockCharges: staffStockTotal,
         transportCharges: transportVal,
-        dynamicDiscounts: dynamicDiscounts.map((d) => ({
-          id: d.id,
-          label: d.label,
-          type: d.type,
-          value: parseFloat(d.value) || 0,
-          isActive: d.value.trim() !== "",
-        })),
+        dynamicDiscounts: [],
         enableRoundOff,
       }),
     [
@@ -937,16 +899,13 @@ export default function CreateBillPage() {
       extraLoadTotal,
       staffStockTotal,
       transportVal,
-      dynamicDiscounts,
       enableRoundOff,
     ]
   );
 
   const goodsSubtotal = billTotals.all_categories_goods_total;
   const categoriesSubtotal = billTotals.categories_subtotal;
-  const appliedDynamicDiscounts = billTotals.applied_discounts;
   const totalDynamicDiscount = billTotals.total_dynamic_discount;
-  const remainingAfterDiscounts = billTotals.remaining_after_discounts;
   const grandTotalBeforeRoundOff = billTotals.grand_total_before_round_off;
   const roundOffAmount = billTotals.round_off_amount;
   const currentTotal = billTotals.final_invoice_total;
@@ -961,45 +920,6 @@ export default function CreateBillPage() {
       })).filter((c) => c.amount > 0),
     [categoryTotalsMap]
   );
-
-  const handleAddDynamicDiscount = (type: DynamicDiscountType = "percent") => {
-    const nextIdx = dynamicDiscounts.length + 1;
-    const label =
-      type === "percent"
-        ? `Discount #${nextIdx} (%)`
-        : type === "target"
-        ? `Target Balance #${nextIdx}`
-        : `Flat Discount #${nextIdx} (₹)`;
-    setDynamicDiscounts((prev) => [
-      ...prev,
-      {
-        id: `disc-${Date.now()}-${nextIdx}`,
-        label,
-        type,
-        value: "",
-      },
-    ]);
-  };
-
-  const handleUpdateDynamicDiscount = (
-    id: string,
-    field: "label" | "type" | "value",
-    value: string
-  ) => {
-    setDynamicDiscounts((prev) =>
-      prev.map((row) => {
-        if (row.id !== id) return row;
-        if (field === "type") {
-          return { ...row, type: value as DynamicDiscountType };
-        }
-        return { ...row, [field]: value };
-      })
-    );
-  };
-
-  const handleRemoveDynamicDiscount = (id: string) => {
-    setDynamicDiscounts((prev) => prev.filter((row) => row.id !== id));
-  };
 
   const labourChargeRows = [
     {
@@ -1445,7 +1365,6 @@ export default function CreateBillPage() {
     setLabourStaffStockQty("");
     setLabourStaffStockRate("");
     setTransportCost("");
-    setDynamicDiscounts([]);
     setEnableRoundOff(true);
     setNotes("");
     setSuccessBill(null);
@@ -3787,146 +3706,7 @@ export default function CreateBillPage() {
                   )}
                 </div>
 
-                {/* 2. Dynamic Discounts (Sequential on Remaining Left Amount) */}
-                <div className="rounded-lg bg-white/90 border border-blue-200/70 p-3 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <Tag className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span className="font-bold text-slate-800">Dynamic Discounts</span>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicDiscount("percent")}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition-colors"
-                        title="Add percentage (%) discount on remaining amount"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>%</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicDiscount("flat")}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[10px] font-bold transition-colors"
-                        title="Add flat rupee (₹) discount on remaining amount"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>₹</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddDynamicDiscount("target")}
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-bold transition-colors"
-                        title="Set target remaining balance after adjustment"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Target</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {dynamicDiscounts.length === 0 ? (
-                    <p className="text-[11px] text-slate-400">
-                      No dynamic discounts added. Click <strong className="text-slate-600">+ %</strong>,{" "}
-                      <strong className="text-slate-600">+ ₹</strong>, or{" "}
-                      <strong className="text-slate-600">+ Target</strong> to apply sequentially on remaining balance.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {dynamicDiscounts.map((row, idx) => {
-                        const applied = appliedDynamicDiscounts[idx];
-                        return (
-                          <div
-                            key={row.id}
-                            className="rounded-lg border border-slate-200 bg-slate-50/70 p-2 space-y-1.5"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={row.label}
-                                onChange={(e) =>
-                                  handleUpdateDynamicDiscount(row.id, "label", e.target.value)
-                                }
-                                placeholder={`Discount #${idx + 1}`}
-                                aria-label={`Discount ${idx + 1} label`}
-                                className="flex-1 min-w-0 h-7 px-2 text-[11px] rounded border border-slate-200 bg-white font-semibold text-slate-800 focus:outline-none focus:border-blue-500"
-                              />
-                              <select
-                                value={row.type}
-                                onChange={(e) =>
-                                  handleUpdateDynamicDiscount(row.id, "type", e.target.value)
-                                }
-                                aria-label={`Discount ${idx + 1} type`}
-                                className="h-7 px-1.5 text-[11px] rounded border border-slate-200 bg-white font-bold text-slate-700 focus:outline-none focus:border-blue-500"
-                              >
-                                <option value="percent">% Off</option>
-                                <option value="flat">₹ Flat</option>
-                                <option value="target">Target ₹</option>
-                              </select>
-                              <input
-                                type="number"
-                                min="0"
-                                max={row.type === "percent" ? "100" : undefined}
-                                step="any"
-                                value={row.value}
-                                onChange={(e) =>
-                                  handleUpdateDynamicDiscount(row.id, "value", e.target.value)
-                                }
-                                placeholder={
-                                  row.type === "percent"
-                                    ? "%"
-                                    : row.type === "target"
-                                    ? "Target ₹"
-                                    : "₹"
-                                }
-                                aria-label={`Discount ${idx + 1} value`}
-                                className="w-20 h-7 px-2 text-[11px] rounded border border-slate-200 bg-white text-right font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveDynamicDiscount(row.id)}
-                                className="p-1 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
-                                title="Remove discount"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            {applied && (
-                              <div className="flex items-center justify-between text-[10px] font-mono px-0.5">
-                                <span className="text-slate-500">
-                                  On {formatCurrency(applied.base_before)} → Left:{" "}
-                                  <strong className="text-slate-800">
-                                    {formatCurrency(applied.remaining_after)}
-                                  </strong>
-                                </span>
-                                <span className="font-bold text-emerald-700">
-                                  -{formatCurrency(applied.applied_amount)}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      <div className="pt-1 border-t border-slate-200/80 space-y-1 text-[11px]">
-                        <div className="flex items-center justify-between text-emerald-700 font-bold">
-                          <span>Total Dynamic Discount</span>
-                          <span data-testid="summary-total-discount" className="font-mono tabular-nums">
-                            -{formatCurrency(totalDynamicDiscount)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-slate-600">
-                          <span>Remaining Left Amount</span>
-                          <span data-testid="summary-remaining-left" className="font-mono font-semibold text-slate-800 tabular-nums">
-                            {formatCurrency(remainingAfterDiscounts)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* 3. Grand Total (Before Round Off) & 4. Round Off Amount */}
+                {/* 2. Grand Total (Before Round Off) & 3. Round Off Amount */}
                 <dl className="space-y-1.5 text-xs px-0.5">
                   <div className="flex items-center justify-between">
                     <dt className="text-slate-700 font-semibold">Grand Total (Before Round Off):</dt>
