@@ -3899,17 +3899,21 @@ export default function CreateBillPage() {
                 <>
                   <div
                     data-testid="cement-stock-chart-container"
-                    className="w-full h-64 sm:h-72 rounded-xl border border-slate-200 bg-slate-50/40 p-3"
+                    className="w-full h-72 sm:h-80 rounded-xl border border-slate-200 bg-slate-50/40 p-3"
                   >
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={cementStockChartData.rows}
-                        margin={{ top: 10, right: 12, left: -12, bottom: 5 }}
+                        margin={{ top: 10, right: 16, left: -12, bottom: 8 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                         <XAxis
                           dataKey="brand"
-                          tick={{ fontSize: 11, fill: "#334155", fontWeight: 600 }}
+                          interval={0}
+                          angle={isMobile || cementStockChartData.rows.length >= 5 ? -22 : 0}
+                          textAnchor={isMobile || cementStockChartData.rows.length >= 5 ? "end" : "middle"}
+                          height={isMobile || cementStockChartData.rows.length >= 5 ? 58 : 30}
+                          tick={{ fontSize: 10, fill: "#334155", fontWeight: 600 }}
                           axisLine={{ stroke: "#cbd5e1" }}
                         />
                         <YAxis
