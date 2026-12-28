@@ -1,58 +1,69 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from "recharts";
+import {
   ArrowLeft,
-  Save,
-  Plus,
-  Trash2,
   CheckCircle2,
+  FileText,
+  Plus,
+  RotateCcw,
   Search,
-  Zap,
+  Trash2,
+  UserCheck,
+  UserPlus,
   X,
   ChevronDown,
-  Truck,
-  UserPlus,
-  Phone,
-  MapPin,
+  Check,
   Layers,
-  Package,
   Hammer,
-  Droplet,
+  Zap,
+  ShieldCheck,
   Wrench,
+  Droplets,
   Paintbrush,
-  Cog,
-  Sparkles,
-  FileText,
-  Undo2,
+  Settings,
+  Bath,
+  AlertTriangle,
+  PackageCheck,
+  BarChart3,
+  Bookmark,
+  Edit3,
+  Cloud,
+  RefreshCw,
 } from "lucide-react";
 import {
   getCustomers,
+  createCustomer,
   getBills,
   getReturns,
   getSalesReturnById,
   createSalesReturn,
   updateSalesReturn,
   generateSalesReturnNumber,
-  createCustomer,
   getCementBrands,
   getRodSizes,
   getHardwareItems,
-  getUnifiedProductSuggestions,
+  getPurchaseBills,
   upsertSavedProduct,
+  upsertSavedProductsBatch,
+  deleteSavedProduct,
+  getUnifiedProductSuggestions,
+  calculateInventoryStock,
+  getStoredUserRole,
 } from "@/lib/storage";
-import { getClientSession } from "@/lib/auth";
-import {
-  Customer,
-  BillCategory,
-  Bill,
-  BillItem,
-  SalesReturn,
-  CementBrand,
-  RodSize,
-  HardwareItem,
-} from "@/lib/types";
+import { flushPendingErpSync, getErpSyncStatus, type ErpSyncStatus } from "@/lib/erpSync";
 import {
   formatCurrency,
   formatDate,
@@ -61,23 +72,47 @@ import {
   getCategoryConfig,
 } from "@/lib/utils";
 import { validateTransactionDate } from "@/lib/dateUtils";
+import { calculateSalesBillTotals, round2 } from "@/lib/billCalculations";
+import {
+  Customer,
+  Bill,
+  BillCategory,
+  BillItem,
+  SalesReturn,
+  CementBrand,
+  RodSize,
+  HardwareItem,
+  StockItemSummary,
+  LabourDetails,
+  ProductSuggestionItem,
+} from "@/lib/types";
+import OpeningBalanceField, {
+  type OpeningBalanceType,
+  toSignedOpeningBalance,
+} from "@/components/customers/OpeningBalanceField";
+import { CementBrandManagerModal, RodSizeManagerModal } from "@/components/admin/MasterCatalogModals";
 
-const CATEGORY_ICONS: Record<BillCategory, any> = {
-  mix: Layers,
-  cement: Package,
-  rod: Hammer,
-  daily: Zap,
-  plumbing: Droplet,
-  hardware: Wrench,
-  paints: Paintbrush,
-  machinery: Cog,
-  ceramic: Sparkles,
-};
-
-interface ReturnLineDraft {
+interface CementItemInput {
   id: string;
-  item_category: BillCategory;
-  name: string;
+  brand: string;
+  bags: string;
+  rate: string;
+  amount: number;
+}
+
+interface RodItemInput {
+  id: string;
+  size: string;
+  brand: string;
+  unit: "KG" | "PCS";
+  kg: string;
+  rate: string;
+  amount: number;
+}
+
+interface DailyItemInput {
+  id: string;
+  item_name: string;
   brand: string;
   unit: string;
   qty: string;
@@ -85,1602 +120,3512 @@ interface ReturnLineDraft {
   amount: number;
 }
 
-const DEFAULT_UNITS: Record<BillCategory, string> = {
-  cement: "Bags",
-  rod: "Kg",
-  daily: "Pcs",
-  plumbing: "Pcs",
-  hardware: "Pcs",
-  paints: "Bucket",
-  machinery: "Unit",
-  ceramic: "Pcs",
-  mix: "UNIT",
+type OtherBillCategory = Exclude<BillCategory, "cement" | "rod">;
+
+const OTHER_BILL_CATEGORIES: OtherBillCategory[] = [
+  "mix",
+  "daily",
+  "plumbing",
+  "hardware",
+  "paints",
+  "machinery",
+  "ceramic",
+];
+
+const DEFAULT_UNITS: Record<OtherBillCategory, string> = {
+  mix: "PCS",
+  daily: "PCS",
+  plumbing: "PCS",
+  hardware: "PCS",
+  paints: "LTR",
+  machinery: "PCS",
+  ceramic: "BOX",
 };
 
-function toBillCategory(raw: string | undefined, fallback: BillCategory): BillCategory {
-  if (raw && BILL_CATEGORIES.some((c) => c.id === raw)) {
-    return raw as BillCategory;
-  }
-  return fallback;
-}
+const COMMON_ITEM_UNITS = ["PCS", "KG", "FT", "MTR", "BOX", "SET", "PKT", "BAG", "LTR", "NOS"];
+const QUICK_SIZE_TOKENS = ['¼"', '½"', '¾"', '1"', '1¼"', '1½"', '2"', "×", "*"];
 
-function makeEmptyLine(cat: BillCategory, defaultBrand = "", defaultRate = ""): ReturnLineDraft {
+function createEmptyOtherItem(cat: OtherBillCategory, suffix: string | number = 1): DailyItemInput {
   return {
-    id: `ret-line-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-    item_category: cat,
-    name: "",
-    brand: defaultBrand,
-    unit: DEFAULT_UNITS[cat] || "UNIT",
+    id: `${cat}-${Date.now()}-${suffix}-${Math.random().toString(36).slice(2, 6)}`,
+    item_name: "",
+    brand: "",
+    unit: DEFAULT_UNITS[cat] || "PCS",
     qty: "",
-    rate: defaultRate,
+    rate: "",
     amount: 0,
   };
 }
 
-export default function CreateSalesReturnPage() {
+function createInitialDailyMap(): Record<OtherBillCategory, DailyItemInput[]> {
+  return {
+    mix: [createEmptyOtherItem("mix", 1)],
+    daily: [createEmptyOtherItem("daily", 1)],
+    plumbing: [createEmptyOtherItem("plumbing", 1)],
+    hardware: [createEmptyOtherItem("hardware", 1)],
+    paints: [createEmptyOtherItem("paints", 1)],
+    machinery: [createEmptyOtherItem("machinery", 1)],
+    ceramic: [createEmptyOtherItem("ceramic", 1)],
+  };
+}
+
+function inferCategoryFromReturn(ret: SalesReturn): BillCategory {
+  if (ret.return_category) return ret.return_category;
+  const firstGoods = (ret.items || []).find(
+    (it) =>
+      it.unit !== "SERVICE" &&
+      !/^(labour|transport|staff\s*&\s*stock)/i.test((it.item_name || "").trim())
+  );
+  if (firstGoods?.item_category) {
+    const validIds = BILL_CATEGORIES.map((c) => c.id);
+    if (validIds.includes(firstGoods.item_category as BillCategory)) {
+      return firstGoods.item_category as BillCategory;
+    }
+  }
+  const upper = (ret.item_type || "").toUpperCase();
+  if (upper.includes("CEMENT")) return "cement";
+  if (upper.includes("ROD")) return "rod";
+  return "mix";
+}
+
+export default function NewSalesReturnPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramBillId = searchParams.get("billId");
+  const paramCustomerId = searchParams.get("customerId");
+  const paramEditId = searchParams.get("edit");
+
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customerBills, setCustomerBills] = useState<Bill[]>([]);
-  const [allBills, setAllBills] = useState<Bill[]>([]);
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const [category, setCategory] = useState<BillCategory>("mix");
-  const [returnDate, setReturnDate] = useState(getTodayDateString());
-  const [reason, setReason] = useState("");
-  const [notes, setNotes] = useState("");
-
-  // Optional Original Bill Picker ("10 items sold -> pick 2 items returned")
-  const [linkedBillId, setLinkedBillId] = useState("");
-  const [billPickerSelection, setBillPickerSelection] = useState<
-    Record<string, { selected: boolean; qty: string }>
-  >({});
-
-  // Master Catalogs
+  const [bills, setBills] = useState<Bill[]>([]);
+  const [allReturns, setAllReturns] = useState<SalesReturn[]>([]);
   const [cementBrands, setCementBrands] = useState<CementBrand[]>([]);
   const [rodSizes, setRodSizes] = useState<RodSize[]>([]);
   const [hardwareItems, setHardwareItems] = useState<HardwareItem[]>([]);
-  const [savedProductRev, setSavedProductRev] = useState(0);
-
-  // Return Line Items (supports Cement brands, Rod sizes, and all other category items uniformly)
-  const [lineItems, setLineItems] = useState<ReturnLineDraft[]>([makeEmptyLine("mix")]);
-
-  // Optional Return Labour / Transport Charges
-  const [labourLoadingQty, setLabourLoadingQty] = useState("");
-  const [labourLoadingRate, setLabourLoadingRate] = useState("");
-  const [labourUnloadingQty, setLabourUnloadingQty] = useState("");
-  const [labourUnloadingRate, setLabourUnloadingRate] = useState("");
-  const [labourExtraLoadQty, setLabourExtraLoadQty] = useState("");
-  const [labourExtraLoadRate, setLabourExtraLoadRate] = useState("");
-  const [transportCost, setTransportCost] = useState("");
-
-  // Edit & Success State
+  const [cementStockMap, setCementStockMap] = useState<Record<string, StockItemSummary>>({});
+  const [userRole, setUserRole] = useState<string>("admin");
   const [editingReturn, setEditingReturn] = useState<SalesReturn | null>(null);
-  const [successReturn, setSuccessReturn] = useState<SalesReturn | null>(null);
-  const [isUpdateSuccess, setIsUpdateSuccess] = useState(false);
 
-  // Quick Add Customer Modal
-  const [showAddCustomerModal, setShowAddCustomerModal] = useState(false);
-  const [newCustomerName, setNewCustomerName] = useState("");
-  const [newCustomerPhone, setNewCustomerPhone] = useState("");
-  const [newCustomerAddress, setNewCustomerAddress] = useState("");
-  const [newCustomerOpeningBalance, setNewCustomerOpeningBalance] = useState("");
+  // Header fields
+  const [category, setCategory] = useState<BillCategory>("mix");
+  const [returnDate, setReturnDate] = useState<string>(getTodayDateString());
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [customerSearch, setCustomerSearch] = useState<string>("");
+  const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const [isMobile, setIsMobile] = useState(false);
+  // Linked original bill
+  const [selectedBillId, setSelectedBillId] = useState<string>("");
+  const [showBillItemsPanel, setShowBillItemsPanel] = useState<boolean>(false);
+
+  // Isolated category item arrays (matching Sales Bill parity)
+  const [cementItems, setCementItems] = useState<CementItemInput[]>([
+    { id: "c-1", brand: "LNT", bags: "", rate: "", amount: 0 },
+  ]);
+  const [rodItems, setRodItems] = useState<RodItemInput[]>([
+    { id: "r-1", size: "10mm", brand: "", unit: "KG", kg: "", rate: "", amount: 0 },
+  ]);
+  const [dailyItemsByCategory, setDailyItemsByCategory] =
+    useState<Record<OtherBillCategory, DailyItemInput[]>>(createInitialDailyMap);
+
+  // Saved product suggestions for 7 non-cement/rod categories
+  const [savedCatalogVersion, setSavedCatalogVersion] = useState(0);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState<number | null>(null);
+  const [highlightedSuggestionIdx, setHighlightedSuggestionIdx] = useState<number>(0);
+  const [dismissedProductNames, setDismissedProductNames] = useState<string[]>([]);
+  const dailyItemInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  // Labour / Staff & Stock / Transport (5 aligned rows)
+  const [labourLoadingQty, setLabourLoadingQty] = useState<string>("");
+  const [labourLoadingRate, setLabourLoadingRate] = useState<string>("");
+  const [labourUnloadingQty, setLabourUnloadingQty] = useState<string>("");
+  const [labourUnloadingRate, setLabourUnloadingRate] = useState<string>("");
+  const [labourExtraLoadQty, setLabourExtraLoadQty] = useState<string>("");
+  const [labourExtraLoadRate, setLabourExtraLoadRate] = useState<string>("");
+  const [staffStockQty, setStaffStockQty] = useState<string>("");
+  const [staffStockRate, setStaffStockRate] = useState<string>("");
+  const [transportCharge, setTransportCharge] = useState<string>("");
+  const [enableRoundOff, setEnableRoundOff] = useState<boolean>(true);
+  const [reason, setReason] = useState<string>("");
+
+  // Quick Add Party Modal
+  const [showAddCustomerModal, setShowAddCustomerModal] = useState<boolean>(false);
+  const [newCustomerName, setNewCustomerName] = useState<string>("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState<string>("");
+  const [newCustomerAddress, setNewCustomerAddress] = useState<string>("");
+  const [newCustomerBalance, setNewCustomerBalance] = useState<string>("0");
+  const [newCustomerBalanceType, setNewCustomerBalanceType] =
+    useState<OpeningBalanceType>("remaining");
+  const [newCustomerIsUnidentified, setNewCustomerIsUnidentified] = useState<boolean>(false);
+
+  // Admin Master Modals
+  const [showCementManagerModal, setShowCementManagerModal] = useState(false);
+  const [showRodManagerModal, setShowRodManagerModal] = useState(false);
+
+  // Cement Stock Chart state
+  const [cementStockScope, setCementStockScope] = useState<"active" | "bill">("active");
+  const [isMobile, setIsMobile] = useState<boolean>(false);
+
+  // Submission / Sync feedback
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [savedReturn, setSavedReturn] = useState<SalesReturn | null>(null);
+  const [syncConfirmed, setSyncConfirmed] = useState<boolean>(false);
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string | null>(null);
+  const [liveSyncStatus, setLiveSyncStatus] = useState<ErpSyncStatus>(() => getErpSyncStatus());
+
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const sync = () => setIsMobile(mq.matches);
-    sync();
-    mq.addEventListener("change", sync);
-    return () => mq.removeEventListener("change", sync);
+    const check = () => setIsMobile(window.innerWidth < 640);
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
   }, []);
 
+  const refreshMasterCatalogs = () => {
+    setCementBrands(getCementBrands());
+    setRodSizes(getRodSizes());
+    setHardwareItems(getHardwareItems());
+    getPurchaseBills();
+    const inv = calculateInventoryStock();
+    const cMap: Record<string, StockItemSummary> = {};
+    for (const s of inv.cementStock) {
+      cMap[s.name.trim().toUpperCase()] = s;
+    }
+    setCementStockMap(cMap);
+  };
+
   useEffect(() => {
-    const custList = getCustomers();
-    const billsList = getBills().filter((b) => b.status === "posted");
-    const bList = getCementBrands();
-    const sList = getRodSizes();
-    const hList = getHardwareItems();
+    const loadedCustomers = getCustomers();
+    const loadedBills = getBills();
+    const loadedReturns = getReturns();
+    const loadedBrands = getCementBrands();
+    const loadedRods = getRodSizes();
+    const loadedHardware = getHardwareItems();
 
-    setCustomers(custList);
-    setAllBills(billsList);
-    setCementBrands(bList);
-    setRodSizes(sList);
-    setHardwareItems(hList);
+    setCustomers(loadedCustomers);
+    setBills(loadedBills);
+    setAllReturns(loadedReturns);
+    setCementBrands(loadedBrands);
+    setRodSizes(loadedRods);
+    setHardwareItems(loadedHardware);
+    setUserRole(getStoredUserRole());
 
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const editId = params.get("edit");
-      const custParam = params.get("customer");
-      const billParam = params.get("bill");
+    const inv = calculateInventoryStock();
+    const cMap: Record<string, StockItemSummary> = {};
+    for (const s of inv.cementStock) {
+      cMap[s.name.trim().toUpperCase()] = s;
+    }
+    setCementStockMap(cMap);
 
-      if (editId) {
-        const ret = getSalesReturnById(editId);
-        if (ret) {
-          setEditingReturn(ret);
-          const cat = ret.return_category || "mix";
-          setCategory(cat);
-          setReturnDate(ret.return_date || getTodayDateString());
-          setSelectedCustomerId(ret.customer_id);
-          const cObj = custList.find((c) => c.id === ret.customer_id);
-          setCustomerSearch(cObj ? cObj.name : ret.customer_name);
-          setLinkedBillId(ret.original_bill_id || "");
-          setReason(ret.reason || "");
-          setNotes(ret.notes || "");
+    const activeB = loadedBrands.filter((b) => b.isActive);
+    const activeR = loadedRods.filter((r) => r.isActive);
 
-          if (ret.labour_details) {
-            setLabourLoadingQty(ret.labour_details.loading?.qty ? String(ret.labour_details.loading.qty) : "");
-            setLabourLoadingRate(ret.labour_details.loading?.rate ? String(ret.labour_details.loading.rate) : "");
-            setLabourUnloadingQty(ret.labour_details.unloading?.qty ? String(ret.labour_details.unloading.qty) : "");
-            setLabourUnloadingRate(ret.labour_details.unloading?.rate ? String(ret.labour_details.unloading.rate) : "");
-            setLabourExtraLoadQty(ret.labour_details.extra_load?.qty ? String(ret.labour_details.extra_load.qty) : "");
-            setLabourExtraLoadRate(ret.labour_details.extra_load?.rate ? String(ret.labour_details.extra_load.rate) : "");
-          } else if (ret.labour_amount) {
-            setLabourLoadingQty("1");
-            setLabourLoadingRate(String(ret.labour_amount));
-          }
-          setTransportCost(ret.transport_amount ? String(ret.transport_amount) : "");
-
-          const goods = (ret.items || []).filter((it) => it.unit !== "SERVICE");
-          if (goods.length > 0) {
-            setLineItems(
-              goods.map((it, idx) => {
-                const rowCat = toBillCategory(it.item_category, cat);
-                return {
-                  id: it.id || `ret-edit-${idx + 1}`,
-                  item_category: rowCat,
-                  name: it.item_name || "",
-                  brand: it.brand || "",
-                  unit: it.unit || DEFAULT_UNITS[rowCat] || "UNIT",
-                  qty: String(it.quantity || ""),
-                  rate: String(it.unit_price || ""),
-                  amount: Number(it.total_amount) || 0,
-                };
-              })
-            );
-          }
-        }
-      } else {
-        if (custParam) {
-          const foundCust = custList.find((c) => c.id === custParam);
-          if (foundCust) {
-            setSelectedCustomerId(foundCust.id);
-            setCustomerSearch(foundCust.name);
-          }
-        }
-        if (billParam) {
-          const foundBill = billsList.find((b) => b.id === billParam);
-          if (foundBill) {
-            setSelectedCustomerId(foundBill.customer_id);
-            setCustomerSearch(foundBill.customer_name);
-            setCategory(foundBill.bill_category);
-            setLinkedBillId(foundBill.id);
-          }
-        }
+    if (paramEditId) {
+      const target = getSalesReturnById(paramEditId);
+      if (target) {
+        loadEditingReturn(target, loadedCustomers, loadedBills, activeB, activeR);
+        return;
       }
     }
-  }, []);
 
-  // Update customer bills when customer changes
-  useEffect(() => {
-    if (!selectedCustomerId) {
-      setCustomerBills([]);
-      return;
+    if (activeB.length > 0) {
+      setCementItems([
+        {
+          id: "c-1",
+          brand: activeB[0].name,
+          bags: "",
+          rate: activeB[0].defaultRate ? String(activeB[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
     }
-    const cust = customers.find((c) => c.id === selectedCustomerId);
-    const matching = allBills
-      .filter(
-        (b) =>
-          b.customer_id === selectedCustomerId ||
-          (cust && b.customer_name.trim().toUpperCase() === cust.name.trim().toUpperCase())
-      )
-      .sort((a, b) => (b.bill_date || "").localeCompare(a.bill_date || ""));
-    setCustomerBills(matching);
-  }, [selectedCustomerId, allBills, customers]);
-
-  // Populate pickable items whenever a source bill is chosen
-  const linkedBill = useMemo(
-    () => customerBills.find((b) => b.id === linkedBillId) || null,
-    [customerBills, linkedBillId]
-  );
-
-  const linkedBillGoods = useMemo(() => {
-    if (!linkedBill) return [];
-    return (linkedBill.items || []).filter(
-      (it) =>
-        it.unit !== "SERVICE" &&
-        !(it.item_name || "").toLowerCase().includes("labour") &&
-        !(it.item_name || "").toLowerCase().includes("transport")
-    );
-  }, [linkedBill]);
-
-  useEffect(() => {
-    if (!linkedBill) {
-      setBillPickerSelection({});
-      return;
+    if (activeR.length > 0) {
+      setRodItems([
+        {
+          id: "r-1",
+          size: activeR[0].size,
+          brand: "",
+          unit: "KG",
+          kg: "",
+          rate: activeR[0].defaultRate ? String(activeR[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
     }
-    const init: Record<string, { selected: boolean; qty: string }> = {};
-    linkedBillGoods.forEach((it, idx) => {
-      const key = it.id || `b-item-${idx}`;
-      init[key] = { selected: false, qty: String(it.quantity || "") };
+
+    if (paramBillId) {
+      const bill = loadedBills.find((b) => b.id === paramBillId);
+      if (bill) {
+        setSelectedBillId(bill.id);
+        setCategory(bill.bill_category);
+        setShowBillItemsPanel(true);
+        const cust = loadedCustomers.find((c) => c.id === bill.customer_id);
+        if (cust) {
+          setSelectedCustomerId(cust.id);
+          setCustomerSearch(cust.name);
+        } else {
+          setSelectedCustomerId(bill.customer_id);
+          setCustomerSearch(bill.customer_name);
+        }
+        return;
+      }
+    }
+
+    if (paramCustomerId) {
+      const found = loadedCustomers.find((c) => c.id === paramCustomerId);
+      if (found) {
+        setSelectedCustomerId(found.id);
+        setCustomerSearch(found.name);
+      }
+    }
+  }, [paramBillId, paramCustomerId, paramEditId]);
+
+  const loadEditingReturn = (
+    ret: SalesReturn,
+    loadedCusts: Customer[],
+    loadedBills: Bill[],
+    activeB: CementBrand[],
+    activeR: RodSize[]
+  ) => {
+    const inferredCat = inferCategoryFromReturn(ret);
+    setEditingReturn(ret);
+    setCategory(inferredCat);
+    setReturnDate(ret.return_date || getTodayDateString());
+    setReason(ret.reason || "");
+
+    const cust = loadedCusts.find((c) => c.id === ret.customer_id);
+    setSelectedCustomerId(cust?.id || ret.customer_id);
+    setCustomerSearch(cust?.name || ret.customer_name);
+
+    if (ret.original_bill_id) {
+      const linked = loadedBills.find((b) => b.id === ret.original_bill_id);
+      if (linked) {
+        setSelectedBillId(linked.id);
+      }
+    }
+
+    const isServiceLine = (it: BillItem) =>
+      it.unit === "SERVICE" ||
+      /^(labour|transport|staff\s*&\s*stock)/i.test((it.item_name || "").trim());
+
+    const rawItems = (ret.items || []).filter((it) => !isServiceLine(it));
+    const parsedCement: CementItemInput[] = [];
+    const parsedRod: RodItemInput[] = [];
+    const parsedDaily = createInitialDailyMap();
+    OTHER_BILL_CATEGORIES.forEach((k) => {
+      parsedDaily[k] = [];
     });
-    setBillPickerSelection(init);
-  }, [linkedBill, linkedBillGoods]);
+
+    rawItems.forEach((it, idx) => {
+      const itemCat: string = it.item_category || inferredCat;
+      const qty = Number(it.quantity) || 0;
+      const unitRate = Number(it.unit_price) || 0;
+      const amt = Number(it.total_amount) || round2(qty * unitRate);
+
+      if (itemCat === "cement") {
+        const cleanBrand = (it.brand || it.item_name || "LNT").replace(/\s*Cement$/i, "").trim();
+        parsedCement.push({
+          id: it.id || `c-ed-${idx}`,
+          brand: cleanBrand || activeB[0]?.name || "LNT",
+          bags: qty > 0 ? String(qty) : "",
+          rate: unitRate > 0 ? String(unitRate) : "",
+          amount: amt,
+        });
+      } else if (itemCat === "rod") {
+        const cleanSize = (it.item_name || "").replace(/\s*Rod(\s*\([^)]+\))?$/i, "").trim();
+        parsedRod.push({
+          id: it.id || `r-ed-${idx}`,
+          size: cleanSize || activeR[0]?.size || "10mm",
+          brand: it.brand || "",
+          unit: (it.unit || "").toUpperCase() === "PCS" ? "PCS" : "KG",
+          kg: qty > 0 ? String(qty) : "",
+          rate: unitRate > 0 ? String(unitRate) : "",
+          amount: amt,
+        });
+      } else {
+        const targetCat: OtherBillCategory = OTHER_BILL_CATEGORIES.includes(
+          itemCat as OtherBillCategory
+        )
+          ? (itemCat as OtherBillCategory)
+          : "mix";
+        parsedDaily[targetCat].push({
+          id: it.id || `d-ed-${targetCat}-${idx}`,
+          item_name: it.item_name || "",
+          brand: it.brand || "",
+          unit: it.unit || DEFAULT_UNITS[targetCat],
+          qty: qty > 0 ? String(qty) : "",
+          rate: unitRate > 0 ? String(unitRate) : "",
+          amount: amt,
+        });
+      }
+    });
+
+    if (rawItems.length === 0 && ret.cement_details?.qty_bags) {
+      parsedCement.push({
+        id: "c-legacy",
+        brand: ret.cement_details.cement_type || activeB[0]?.name || "LNT",
+        bags: String(ret.cement_details.qty_bags),
+        rate: String(ret.cement_details.unit_rate || 0),
+        amount: ret.cement_details.amount || 0,
+      });
+    }
+    if (rawItems.length === 0 && ret.rod_details?.qty_kg) {
+      parsedRod.push({
+        id: "r-legacy",
+        size: ret.rod_details.rod_size || activeR[0]?.size || "10mm",
+        brand: "",
+        unit: "KG",
+        kg: String(ret.rod_details.qty_kg),
+        rate: String(ret.rod_details.rate_per_kg || 0),
+        amount: ret.rod_details.amount || 0,
+      });
+    }
+
+    setCementItems(
+      parsedCement.length > 0
+        ? parsedCement
+        : [
+            {
+              id: "c-1",
+              brand: activeB[0]?.name || "LNT",
+              bags: "",
+              rate: activeB[0]?.defaultRate ? String(activeB[0].defaultRate) : "",
+              amount: 0,
+            },
+          ]
+    );
+    setRodItems(
+      parsedRod.length > 0
+        ? parsedRod
+        : [
+            {
+              id: "r-1",
+              size: activeR[0]?.size || "10mm",
+              brand: "",
+              unit: "KG",
+              kg: "",
+              rate: activeR[0]?.defaultRate ? String(activeR[0].defaultRate) : "",
+              amount: 0,
+            },
+          ]
+    );
+    OTHER_BILL_CATEGORIES.forEach((k) => {
+      if (parsedDaily[k].length === 0) {
+        parsedDaily[k] = [createEmptyOtherItem(k, 1)];
+      }
+    });
+    setDailyItemsByCategory(parsedDaily);
+
+    const ld = ret.labour_details;
+    if (ld) {
+      setLabourLoadingQty(ld.loading?.qty ? String(ld.loading.qty) : "");
+      setLabourLoadingRate(ld.loading?.rate ? String(ld.loading.rate) : "");
+      setLabourUnloadingQty(ld.unloading?.qty ? String(ld.unloading.qty) : "");
+      setLabourUnloadingRate(ld.unloading?.rate ? String(ld.unloading.rate) : "");
+      setLabourExtraLoadQty(ld.extra_load?.qty ? String(ld.extra_load.qty) : "");
+      setLabourExtraLoadRate(ld.extra_load?.rate ? String(ld.extra_load.rate) : "");
+      setStaffStockQty(ld.staff_stock?.qty ? String(ld.staff_stock.qty) : "");
+      setStaffStockRate(ld.staff_stock?.rate ? String(ld.staff_stock.rate) : "");
+    }
+    setTransportCharge(ret.transport_amount ? String(ret.transport_amount) : "");
+    setEnableRoundOff(
+      ret.round_off_amount !== undefined ? Math.abs(ret.round_off_amount) > 0.001 : true
+    );
+  };
 
   useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+    function handleClickOutside(event: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setIsDropdownOpen(false);
       }
     }
-    document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const matchingCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q) return customers.slice(0, 30);
-    const starts: Customer[] = [];
-    const contains: Customer[] = [];
-    for (const c of customers) {
-      const n = c.name.toLowerCase();
-      const ph = c.phone || "";
-      const cd = (c.code || "").toLowerCase();
-      if (n.startsWith(q)) starts.push(c);
-      else if (n.includes(q) || ph.includes(q) || cd.includes(q)) contains.push(c);
-    }
-    return [...starts, ...contains].slice(0, 60);
-  }, [customers, customerSearch]);
+  useEffect(() => {
+    const id = setInterval(() => setLiveSyncStatus(getErpSyncStatus()), 1500);
+    return () => clearInterval(id);
+  }, []);
 
+  const origEditingCementQtyByBrand = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (!editingReturn || editingReturn.status === "rejected" || editingReturn.status === "voided") {
+      return map;
+    }
+    const retCat = inferCategoryFromReturn(editingReturn);
+    const isService = (it: BillItem) =>
+      it.unit === "SERVICE" ||
+      /^(labour|transport|staff\s*&\s*stock)/i.test((it.item_name || "").trim());
+    const goods = (editingReturn.items || []).filter(
+      (it) => !isService(it) && (it.item_category || retCat) === "cement"
+    );
+    if (goods.length > 0) {
+      for (const it of goods) {
+        const key = (it.brand || it.item_name || "").replace(/\s*Cement$/i, "").trim().toUpperCase();
+        if (key) map[key] = (map[key] || 0) + (Number(it.quantity) || 0);
+      }
+    } else if (editingReturn.cement_details?.cement_type) {
+      const key = editingReturn.cement_details.cement_type.trim().toUpperCase();
+      map[key] = (map[key] || 0) + (Number(editingReturn.cement_details.qty_bags) || 0);
+    }
+    return map;
+  }, [editingReturn]);
+
+  // Live Available Stock & After-Return Stock per Cement Brand
+  const cementStockSummaryByBrand = useMemo(() => {
+    const returningMap: Record<string, number> = {};
+    const orderedKeys: string[] = [];
+    const displayNames: Record<string, string> = {};
+
+    for (const it of cementItems) {
+      const rawName = (it.brand || "").trim();
+      if (!rawName) continue;
+      const key = rawName.toUpperCase();
+      if (!Object.prototype.hasOwnProperty.call(returningMap, key)) {
+        returningMap[key] = 0;
+        orderedKeys.push(key);
+        displayNames[key] = rawName;
+      }
+      returningMap[key] += parseFloat(it.bags) || 0;
+    }
+
+    return orderedKeys.map((key) => {
+      const available = Number(
+        ((cementStockMap[key]?.available_stock ?? 0) - (origEditingCementQtyByBrand[key] ?? 0)).toFixed(2)
+      );
+      const returning = Number((returningMap[key] || 0).toFixed(2));
+      const afterReturn = Number((available + returning).toFixed(2));
+      return {
+        key,
+        brand: displayNames[key],
+        available,
+        returning,
+        afterReturn,
+      };
+    });
+  }, [cementItems, cementStockMap, origEditingCementQtyByBrand]);
+
+  const cementStockLookup = useMemo(() => {
+    const map: Record<string, { available: number; returning: number; afterReturn: number }> = {};
+    for (const row of cementStockSummaryByBrand) {
+      map[row.key] = {
+        available: row.available,
+        returning: row.returning,
+        afterReturn: row.afterReturn,
+      };
+    }
+    return map;
+  }, [cementStockSummaryByBrand]);
+
+  // Graph-wise Cement Stock Summary across Opening Stock + Total Purchase - Net Sales = Closing Stock
+  const cementStockChartData = useMemo(() => {
+    const activeBrandSet = new Set(
+      cementBrands.filter((b) => b.isActive).map((b) => b.name.trim().toUpperCase())
+    );
+    const inReturnSet = new Set(
+      cementItems.map((it) => (it.brand || "").trim().toUpperCase()).filter(Boolean)
+    );
+
+    const allKeys: string[] = [];
+    const seen = new Set<string>();
+    const addKey = (raw: string) => {
+      const k = raw.trim().toUpperCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        allKeys.push(k);
+      }
+    };
+
+    Object.keys(cementStockMap).forEach(addKey);
+    cementItems.forEach((it) => addKey(it.brand || ""));
+
+    const rows = allKeys
+      .filter((key) => {
+        if (cementStockScope === "bill") return inReturnSet.has(key);
+        const s = cementStockMap[key];
+        const hasActivity =
+          s &&
+          (Math.abs(s.opening_stock) > 0 ||
+            Math.abs(s.purchased_qty) > 0 ||
+            Math.abs(s.sold_qty) > 0 ||
+            Math.abs(s.available_stock) > 0);
+        return activeBrandSet.has(key) || inReturnSet.has(key) || hasActivity;
+      })
+      .map((key) => {
+        const s = cementStockMap[key];
+        const opening = Number((s?.opening_stock ?? 0).toFixed(2));
+        const purchase = Number(
+          (((s?.purchased_qty ?? 0) - (s?.purchase_return_qty ?? 0))).toFixed(2)
+        );
+        const priorNetReturns =
+          (s?.sales_return_qty ?? 0) - (origEditingCementQtyByBrand[key] ?? 0);
+        const postedNetSales = Number(((s?.sold_qty ?? 0) - priorNetReturns).toFixed(2));
+        const currentReturnBags = Number((cementStockLookup[key]?.returning ?? 0).toFixed(2));
+        const totalSales = Number((postedNetSales - currentReturnBags).toFixed(2));
+        const closing = Number((opening + purchase - totalSales).toFixed(2));
+
+        return {
+          key,
+          brand: s?.name || key,
+          inBill: inReturnSet.has(key),
+          openingStock: opening,
+          totalPurchase: purchase,
+          postedNetSales,
+          currentReturnBags,
+          totalSales,
+          closingStock: closing,
+        };
+      });
+
+    const totals = rows.reduce(
+      (acc, r) => ({
+        openingStock: Number((acc.openingStock + r.openingStock).toFixed(2)),
+        totalPurchase: Number((acc.totalPurchase + r.totalPurchase).toFixed(2)),
+        totalSales: Number((acc.totalSales + r.totalSales).toFixed(2)),
+        closingStock: Number((acc.closingStock + r.closingStock).toFixed(2)),
+      }),
+      { openingStock: 0, totalPurchase: 0, totalSales: 0, closingStock: 0 }
+    );
+
+    return { rows, totals };
+  }, [
+    cementBrands,
+    cementItems,
+    cementStockMap,
+    cementStockLookup,
+    origEditingCementQtyByBrand,
+    cementStockScope,
+  ]);
+
+  // Customer selection & bill filtering
   const selectedCustomer = customers.find((c) => c.id === selectedCustomerId);
+  const filteredCustomers = customers
+    .filter(
+      (c) =>
+        c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
+        (c.phone || "").includes(customerSearch) ||
+        (c.code && c.code.toLowerCase().includes(customerSearch.toLowerCase()))
+    )
+    .sort((a, b) => {
+      if (a.is_unidentified && !b.is_unidentified) return -1;
+      if (!a.is_unidentified && b.is_unidentified) return 1;
+      return a.name.localeCompare(b.name);
+    });
 
   const handleSelectCustomer = (c: Customer) => {
     setSelectedCustomerId(c.id);
     setCustomerSearch(c.name);
-    setLinkedBillId("");
     setIsDropdownOpen(false);
-  };
-
-  const handleClearCustomer = () => {
-    setSelectedCustomerId("");
-    setCustomerSearch("");
-    setLinkedBillId("");
-    setIsDropdownOpen(true);
+    setError(null);
+    if (selectedBillId) {
+      const b = bills.find((item) => item.id === selectedBillId);
+      if (b && b.customer_id !== c.id) {
+        setSelectedBillId("");
+        setShowBillItemsPanel(false);
+      }
+    }
   };
 
   const handleSelectUnknownCustomer = () => {
-    let unknownCust = customers.find(
-      (c) => c.is_unidentified || c.name.toUpperCase().includes("UNKNOWN")
-    );
+    let unknownCust = customers.find((c) => c.is_unidentified);
     if (!unknownCust) {
       unknownCust = createCustomer({
-        name: "UNKNOWN (RETAIL CASH)",
+        name: "UNKNOWN",
+        phone: "0000000000",
+        address: "Retail Cash / Walk-in Counter",
+        opening_balance: 0,
         is_unidentified: true,
-        address: "Over-the-Counter",
-        phone: "+91 98610 10000",
       });
       setCustomers(getCustomers());
     }
     handleSelectCustomer(unknownCust);
   };
 
+  const customerBills = useMemo(() => {
+    if (!selectedCustomerId) return bills.slice(0, 50);
+    return bills.filter((b) => b.customer_id === selectedCustomerId);
+  }, [bills, selectedCustomerId]);
+
+  const linkedBill = useMemo(
+    () => bills.find((b) => b.id === selectedBillId) || null,
+    [bills, selectedBillId]
+  );
+
+  const handleAddBillItemToReturn = (soldItem: BillItem) => {
+    const rawCat = soldItem.item_category || linkedBill?.bill_category || "mix";
+    const targetCat: BillCategory = BILL_CATEGORIES.some((c) => c.id === rawCat)
+      ? (rawCat as BillCategory)
+      : "mix";
+    const qty = Number(soldItem.quantity) || 1;
+    const rate = Number(soldItem.unit_price) || 0;
+    const amt = round2(qty * rate);
+
+    if (targetCat === "cement") {
+      const cleanBrand = (soldItem.brand || soldItem.item_name || "LNT")
+        .replace(/\s*Cement$/i, "")
+        .trim();
+      setCementItems((prev) => {
+        const hasOnlyEmpty =
+          prev.length === 1 && !prev[0].bags && (!prev[0].rate || Number(prev[0].rate) === 0);
+        const newRow: CementItemInput = {
+          id: `c-bill-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          brand: cleanBrand,
+          bags: String(qty),
+          rate: String(rate),
+          amount: amt,
+        };
+        return hasOnlyEmpty ? [newRow] : [...prev, newRow];
+      });
+      setCategory("cement");
+    } else if (targetCat === "rod") {
+      const cleanSize = (soldItem.item_name || "10mm")
+        .replace(/\s*Rod(\s*\([^)]+\))?$/i, "")
+        .trim();
+      setRodItems((prev) => {
+        const hasOnlyEmpty = prev.length === 1 && !prev[0].kg && !prev[0].brand;
+        const newRow: RodItemInput = {
+          id: `r-bill-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          size: cleanSize,
+          brand: soldItem.brand || "",
+          unit: (soldItem.unit || "").toUpperCase() === "PCS" ? "PCS" : "KG",
+          kg: String(qty),
+          rate: String(rate),
+          amount: amt,
+        };
+        return hasOnlyEmpty ? [newRow] : [...prev, newRow];
+      });
+      setCategory("rod");
+    } else {
+      const catKey: OtherBillCategory = OTHER_BILL_CATEGORIES.includes(
+        targetCat as OtherBillCategory
+      )
+        ? (targetCat as OtherBillCategory)
+        : "mix";
+      setDailyItemsByCategory((prev) => {
+        const existing = prev[catKey] || [];
+        const hasOnlyEmpty =
+          existing.length === 1 && !existing[0].item_name.trim() && !existing[0].qty;
+        const newRow: DailyItemInput = {
+          id: `${catKey}-bill-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          item_name: soldItem.item_name || "",
+          brand: soldItem.brand || "",
+          unit: soldItem.unit || DEFAULT_UNITS[catKey],
+          qty: String(qty),
+          rate: String(rate),
+          amount: amt,
+        };
+        return {
+          ...prev,
+          [catKey]: hasOnlyEmpty ? [newRow] : [...existing, newRow],
+        };
+      });
+      setCategory(catKey);
+    }
+  };
+
+  const handleLoadAllBillItems = (bill: Bill) => {
+    const goods = (bill.items || []).filter(
+      (it) =>
+        it.unit !== "SERVICE" &&
+        !/^(labour|transport|staff\s*&\s*stock)/i.test((it.item_name || "").trim())
+    );
+    if (goods.length === 0) return;
+    goods.forEach((it) => handleAddBillItemToReturn(it));
+    setCategory(bill.bill_category || "mix");
+  };
+
+  // Cement item handlers
+  const handleCementItemChange = (
+    index: number,
+    field: "brand" | "bags" | "rate",
+    value: string
+  ) => {
+    const updated = [...cementItems];
+    const item = { ...updated[index], [field]: value };
+
+    if (field === "brand") {
+      const b = cementBrands.find((cb) => cb.name === value);
+      if (b && b.defaultRate) {
+        const currentRate = parseFloat(item.rate);
+        if (
+          !item.rate ||
+          currentRate === 0 ||
+          cementBrands.some((cb) => cb.defaultRate === currentRate)
+        ) {
+          item.rate = String(b.defaultRate);
+        }
+      }
+    }
+
+    const bags = parseFloat(field === "bags" ? value : item.bags) || 0;
+    const rate = parseFloat(field === "rate" ? value : item.rate) || 0;
+    item.amount = round2(bags * rate);
+    updated[index] = item;
+    setCementItems(updated);
+  };
+
+  const handleAddCementItem = () => {
+    const activeB = cementBrands.filter((b) => b.isActive);
+    const defaultBrand = activeB[0]?.name || "LNT";
+    const defaultRate = activeB[0]?.defaultRate ? String(activeB[0].defaultRate) : "";
+    setCementItems((prev) => [
+      ...prev,
+      {
+        id: `c-${Date.now()}-${prev.length + 1}`,
+        brand: defaultBrand,
+        bags: "",
+        rate: defaultRate,
+        amount: 0,
+      },
+    ]);
+  };
+
+  const handleRemoveCementItem = (index: number) => {
+    if (cementItems.length > 1) {
+      setCementItems((prev) => prev.filter((_, i) => i !== index));
+    } else {
+      const activeB = cementBrands.filter((b) => b.isActive);
+      setCementItems([
+        {
+          id: `c-${Date.now()}`,
+          brand: activeB[0]?.name || "LNT",
+          bags: "",
+          rate: activeB[0]?.defaultRate ? String(activeB[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
+    }
+  };
+
+  // Rod item handlers
+  const handleRodItemChange = (
+    index: number,
+    field: "size" | "brand" | "unit" | "kg" | "rate",
+    value: string
+  ) => {
+    const updated = [...rodItems];
+    const item: RodItemInput = {
+      ...updated[index],
+      [field]: field === "unit" ? (value === "PCS" ? "PCS" : "KG") : value,
+    };
+
+    if (field === "size") {
+      const r = rodSizes.find((rs) => rs.size === value);
+      if (r && r.defaultRate) {
+        const currentRate = parseFloat(item.rate);
+        if (
+          !item.rate ||
+          currentRate === 0 ||
+          rodSizes.some((rs) => rs.defaultRate === currentRate)
+        ) {
+          item.rate = String(r.defaultRate);
+        }
+      }
+    }
+
+    const kg = parseFloat(field === "kg" ? value : item.kg) || 0;
+    const rate = parseFloat(field === "rate" ? value : item.rate) || 0;
+    item.amount = round2(kg * rate);
+    updated[index] = item;
+    setRodItems(updated);
+  };
+
+  const handleAddRodItem = () => {
+    const activeR = rodSizes.filter((s) => s.isActive);
+    const defaultSize = activeR[0]?.size || "10mm";
+    const defaultRate = activeR[0]?.defaultRate ? String(activeR[0].defaultRate) : "";
+    setRodItems((prev) => [
+      ...prev,
+      {
+        id: `r-${Date.now()}-${prev.length + 1}`,
+        size: defaultSize,
+        brand: "",
+        unit: "KG",
+        kg: "",
+        rate: defaultRate,
+        amount: 0,
+      },
+    ]);
+  };
+
+  const handleRemoveRodItem = (index: number) => {
+    if (rodItems.length > 1) {
+      setRodItems((prev) => prev.filter((_, i) => i !== index));
+    } else {
+      const activeR = rodSizes.filter((s) => s.isActive);
+      setRodItems([
+        {
+          id: `r-${Date.now()}`,
+          size: activeR[0]?.size || "10mm",
+          brand: "",
+          unit: "KG",
+          kg: "",
+          rate: activeR[0]?.defaultRate ? String(activeR[0].defaultRate) : "",
+          amount: 0,
+        },
+      ]);
+    }
+  };
+
+  // Active 7 remaining category items & suggestions
+  const activeDailyItems = useMemo(() => {
+    if (category === "cement" || category === "rod") return [];
+    return dailyItemsByCategory[category] || [];
+  }, [category, dailyItemsByCategory]);
+
+  const savedSuggestions = useMemo(() => {
+    if (category === "cement" || category === "rod") return [];
+    const all = getUnifiedProductSuggestions(category, { hardwareItems });
+    if (dismissedProductNames.length === 0) return all;
+    const dismissedSet = new Set(dismissedProductNames);
+    return all.filter((s) => !dismissedSet.has(s.name.trim().toLowerCase()));
+  }, [category, hardwareItems, savedCatalogVersion, dismissedProductNames]);
+
+  const getFilteredSuggestions = (query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return savedSuggestions.slice(0, 12);
+    return savedSuggestions
+      .filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          (s.brand && s.brand.toLowerCase().includes(q))
+      )
+      .slice(0, 12);
+  };
+
+  const handleDeleteSavedSuggestion = (
+    e: React.MouseEvent,
+    suggestion: ProductSuggestionItem
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const norm = suggestion.name.trim().toLowerCase();
+    if (suggestion.savedId) {
+      deleteSavedProduct(suggestion.savedId);
+      setSavedCatalogVersion((v) => v + 1);
+    } else {
+      setDismissedProductNames((prev) => (prev.includes(norm) ? prev : [...prev, norm]));
+    }
+  };
+
+  const handleDailyItemChange = (
+    index: number,
+    field: "item_name" | "brand" | "unit" | "qty" | "rate",
+    value: string
+  ) => {
+    if (category === "cement" || category === "rod") return;
+    const catKey: OtherBillCategory = category;
+
+    setDailyItemsByCategory((prev) => {
+      const list = [...(prev[catKey] || [])];
+      if (!list[index]) return prev;
+      const item = { ...list[index], [field]: value };
+
+      if (field === "item_name") {
+        const matched = hardwareItems.find(
+          (hi) => hi.isActive && hi.name.toLowerCase() === value.trim().toLowerCase()
+        );
+        if (matched && !item.rate) {
+          item.rate = matched.defaultRate ? String(matched.defaultRate) : "";
+          item.unit = matched.unit || item.unit || DEFAULT_UNITS[catKey];
+        }
+      }
+
+      const qty = parseFloat(field === "qty" ? value : item.qty) || 0;
+      const rate = parseFloat(field === "rate" ? value : item.rate) || 0;
+      item.amount = round2(qty * rate);
+      list[index] = item;
+      return { ...prev, [catKey]: list };
+    });
+  };
+
+  const handleSelectDailySuggestion = (
+    index: number,
+    suggestion: ProductSuggestionItem
+  ) => {
+    if (category === "cement" || category === "rod") return;
+    const catKey: OtherBillCategory = category;
+
+    setDailyItemsByCategory((prev) => {
+      const list = [...(prev[catKey] || [])];
+      if (!list[index]) return prev;
+      const existingQty = list[index].qty;
+      const chosenRate =
+        suggestion.rate && suggestion.rate > 0
+          ? String(suggestion.rate)
+          : list[index].rate;
+      const numQty = parseFloat(existingQty) || 0;
+      const numRate = parseFloat(chosenRate) || 0;
+      list[index] = {
+        ...list[index],
+        item_name: suggestion.name,
+        brand: suggestion.brand || list[index].brand,
+        unit: suggestion.unit || list[index].unit || DEFAULT_UNITS[catKey],
+        rate: chosenRate,
+        amount: round2(numQty * numRate),
+      };
+      return { ...prev, [catKey]: list };
+    });
+    setActiveSuggestionIdx(null);
+  };
+
+  const handleInsertQuickToken = (index: number, token: string) => {
+    if (category === "cement" || category === "rod") return;
+    const catKey: OtherBillCategory = category;
+    const row = dailyItemsByCategory[catKey]?.[index];
+    if (!row) return;
+    const refKey = `${catKey}-${row.id}`;
+    const inputEl = dailyItemInputRefs.current[refKey];
+    const currentVal = row.item_name || "";
+
+    let nextVal = currentVal;
+    if (inputEl && typeof inputEl.selectionStart === "number") {
+      const start = inputEl.selectionStart;
+      const end = inputEl.selectionEnd ?? start;
+      const needSpaceBefore =
+        start > 0 && currentVal[start - 1] !== " " && token !== "×" && token !== "*";
+      const insertStr = `${needSpaceBefore ? " " : ""}${token} `;
+      nextVal = currentVal.slice(0, start) + insertStr + currentVal.slice(end);
+      handleDailyItemChange(index, "item_name", nextVal);
+      requestAnimationFrame(() => {
+        inputEl.focus();
+        const cursor = start + insertStr.length;
+        inputEl.setSelectionRange(cursor, cursor);
+      });
+    } else {
+      const trimmed = currentVal.trimEnd();
+      nextVal = trimmed ? `${trimmed} ${token} ` : `${token} `;
+      handleDailyItemChange(index, "item_name", nextVal);
+      inputEl?.focus();
+    }
+    setActiveSuggestionIdx(index);
+  };
+
+  const handleAutoSaveProductOnBlur = (row: DailyItemInput) => {
+    if (category === "cement" || category === "rod") return;
+    const name = row.item_name.trim();
+    if (name.length < 2) return;
+    const saved = upsertSavedProduct({
+      name,
+      brand: row.brand.trim() || undefined,
+      unit: row.unit.trim() || DEFAULT_UNITS[category],
+      rate: parseFloat(row.rate) || 0,
+      category,
+    });
+    if (saved) setSavedCatalogVersion((v) => v + 1);
+  };
+
+  const handleAddDailyItem = () => {
+    if (category === "cement" || category === "rod") return;
+    const catKey: OtherBillCategory = category;
+    setDailyItemsByCategory((prev) => ({
+      ...prev,
+      [catKey]: [
+        ...(prev[catKey] || []),
+        createEmptyOtherItem(catKey, (prev[catKey]?.length || 0) + 1),
+      ],
+    }));
+  };
+
+  const handleRemoveDailyItem = (index: number) => {
+    if (category === "cement" || category === "rod") return;
+    const catKey: OtherBillCategory = category;
+    setDailyItemsByCategory((prev) => {
+      const list = prev[catKey] || [];
+      if (list.length > 1) {
+        return { ...prev, [catKey]: list.filter((_, i) => i !== index) };
+      }
+      return { ...prev, [catKey]: [createEmptyOtherItem(catKey, 1)] };
+    });
+  };
+
+  // Calculations (matched 1-to-1 with Sales Bill engine)
+  const cementTotal = round2(cementItems.reduce((acc, it) => acc + (it.amount || 0), 0));
+  const totalCementBags = cementItems.reduce((acc, it) => acc + (parseFloat(it.bags) || 0), 0);
+
+  const rodTotal = round2(rodItems.reduce((acc, it) => acc + (it.amount || 0), 0));
+  const totalRodKg = rodItems
+    .filter((it) => it.unit === "KG")
+    .reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
+  const totalRodPcs = rodItems
+    .filter((it) => it.unit === "PCS")
+    .reduce((acc, it) => acc + (parseFloat(it.kg) || 0), 0);
+
+  const otherCategoryTotals = useMemo(() => {
+    const totals = {} as Record<OtherBillCategory, number>;
+    for (const catKey of OTHER_BILL_CATEGORIES) {
+      totals[catKey] = round2(
+        (dailyItemsByCategory[catKey] || []).reduce((acc, it) => acc + (Number(it.amount) || 0), 0)
+      );
+    }
+    return totals;
+  }, [dailyItemsByCategory]);
+
+  const categoryTotalsMap = useMemo<Partial<Record<BillCategory, number>>>(
+    () => ({
+      cement: cementTotal,
+      rod: rodTotal,
+      ...otherCategoryTotals,
+    }),
+    [cementTotal, rodTotal, otherCategoryTotals]
+  );
+
+  const getCategoryEnteredTotal = (catId: BillCategory) => {
+    if (catId === "cement") return cementTotal;
+    if (catId === "rod") return rodTotal;
+    return otherCategoryTotals[catId] || 0;
+  };
+
+  const lLoadingQtyNum = parseFloat(labourLoadingQty) || 0;
+  const lLoadingRateNum = parseFloat(labourLoadingRate) || 0;
+  const lLoadingAmt = round2(lLoadingQtyNum * lLoadingRateNum);
+
+  const lUnloadingQtyNum = parseFloat(labourUnloadingQty) || 0;
+  const lUnloadingRateNum = parseFloat(labourUnloadingRate) || 0;
+  const lUnloadingAmt = round2(lUnloadingQtyNum * lUnloadingRateNum);
+
+  const lExtraQtyNum = parseFloat(labourExtraLoadQty) || 0;
+  const lExtraRateNum = parseFloat(labourExtraLoadRate) || 0;
+  const lExtraAmt = round2(lExtraQtyNum * lExtraRateNum);
+
+  const staffStockQtyNum = parseFloat(staffStockQty) || 0;
+  const staffStockRateNum = parseFloat(staffStockRate) || 0;
+  const staffStockAmt = round2(staffStockQtyNum * staffStockRateNum);
+
+  const totalLabourAmount = round2(lLoadingAmt + lUnloadingAmt + lExtraAmt);
+  const tCharge = round2(parseFloat(transportCharge) || 0);
+
+  const returnSummary = useMemo(
+    () =>
+      calculateSalesBillTotals({
+        categoryTotals: categoryTotalsMap,
+        labourLoading: lLoadingAmt,
+        labourUnloading: lUnloadingAmt,
+        labourExtraLoad: lExtraAmt,
+        staffStockCharges: staffStockAmt,
+        transportCharges: tCharge,
+        dynamicDiscounts: [],
+        enableRoundOff,
+      }),
+    [categoryTotalsMap, lLoadingAmt, lUnloadingAmt, lExtraAmt, staffStockAmt, tCharge, enableRoundOff]
+  );
+
+  const goodsSubtotal = returnSummary.all_categories_goods_total;
+  const categoriesSubtotal = returnSummary.categories_subtotal;
+  const grandTotalBeforeRoundOff = returnSummary.grand_total_before_round_off;
+  const roundOffAmount = returnSummary.round_off_amount;
+  const grandTotal = returnSummary.final_invoice_total;
+
+  const currentDailySubtotal =
+    category !== "cement" && category !== "rod" ? otherCategoryTotals[category] || 0 : 0;
+
+  const previewReturnNumber = useMemo(
+    () =>
+      editingReturn
+        ? editingReturn.return_number
+        : generateSalesReturnNumber(category, allReturns),
+    [editingReturn, category, allReturns]
+  );
+
+  const catConfig = getCategoryConfig(category);
+
+  const getCategoryIcon = (catId: string) => {
+    switch (catId) {
+      case "mix":
+        return <Layers className="w-4 h-4 shrink-0" />;
+      case "cement":
+        return <ShieldCheck className="w-4 h-4 shrink-0" />;
+      case "rod":
+        return <Hammer className="w-4 h-4 shrink-0" />;
+      case "daily":
+        return <Zap className="w-4 h-4 shrink-0" />;
+      case "plumbing":
+        return <Droplets className="w-4 h-4 shrink-0" />;
+      case "hardware":
+        return <Wrench className="w-4 h-4 shrink-0" />;
+      case "paints":
+        return <Paintbrush className="w-4 h-4 shrink-0" />;
+      case "machinery":
+        return <Settings className="w-4 h-4 shrink-0" />;
+      case "ceramic":
+        return <Bath className="w-4 h-4 shrink-0" />;
+      default:
+        return <FileText className="w-4 h-4 shrink-0" />;
+    }
+  };
+
   const handleCreateQuickCustomer = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustomerName.trim()) return;
-    const created = createCustomer({
-      name: newCustomerName.trim().toUpperCase(),
-      phone: newCustomerPhone.trim() || undefined,
+
+    const newC = createCustomer({
+      name: newCustomerName.trim(),
+      phone: newCustomerPhone.trim() || "0000000000",
       address: newCustomerAddress.trim() || undefined,
-      opening_balance: parseFloat(newCustomerOpeningBalance) || 0,
+      opening_balance: toSignedOpeningBalance(newCustomerBalance, newCustomerBalanceType),
+      is_unidentified: newCustomerIsUnidentified,
     });
+
     setCustomers(getCustomers());
-    handleSelectCustomer(created);
+    setSelectedCustomerId(newC.id);
+    setCustomerSearch(newC.name);
     setShowAddCustomerModal(false);
     setNewCustomerName("");
     setNewCustomerPhone("");
     setNewCustomerAddress("");
-    setNewCustomerOpeningBalance("");
+    setNewCustomerBalance("0");
+    setNewCustomerBalanceType("remaining");
+    setNewCustomerIsUnidentified(false);
   };
 
-  const handleSwitchCategory = (nextCat: BillCategory) => {
-    setCategory(nextCat);
-    setLineItems((prev) => {
-      if (prev.length === 1 && !prev[0].qty && !prev[0].name) {
-        if (nextCat === "cement") {
-          const activeB = cementBrands.filter((b) => b.isActive);
-          const brandName = activeB[0]?.name || "LNT";
-          const rate = activeB[0]?.defaultRate ? String(activeB[0].defaultRate) : "";
-          return [
-            {
-              ...prev[0],
-              item_category: "cement",
-              name: `${brandName} Cement`,
-              brand: brandName,
-              unit: "Bags",
-              rate,
-            },
-          ];
-        }
-        if (nextCat === "rod") {
-          const activeS = rodSizes.filter((s) => s.isActive);
-          const sizeName = activeS[0]?.size || "10mm";
-          const rate = activeS[0]?.defaultRate ? String(activeS[0].defaultRate) : "";
-          return [
-            {
-              ...prev[0],
-              item_category: "rod",
-              name: `TMT Steel Rod ${sizeName}`,
-              brand: "",
-              unit: "Kg",
-              rate,
-            },
-          ];
-        }
-        return [
-          {
-            ...prev[0],
-            item_category: nextCat,
-            unit: DEFAULT_UNITS[nextCat] || "UNIT",
-          },
-        ];
-      }
-      // Keep per-item categories intact if rows were loaded from a sold bill; otherwise sync manual rows to selected pill
-      if (linkedBill) return prev;
-      return prev.map((row) => ({
-        ...row,
-        item_category: nextCat,
-        unit: row.unit || DEFAULT_UNITS[nextCat] || "UNIT",
-      }));
-    });
-  };
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSyncConfirmed(false);
+    setSyncErrorMsg(null);
 
-  const handleLoadSelectedBillItems = () => {
-    if (!linkedBill) return;
-    const chosen: ReturnLineDraft[] = [];
-    linkedBillGoods.forEach((it, idx) => {
-      const key = it.id || `b-item-${idx}`;
-      const sel = billPickerSelection[key];
-      if (!sel || !sel.selected) return;
-      const qtyVal = parseFloat(sel.qty) || 0;
-      if (qtyVal <= 0) return;
-      const rateVal = Number(it.unit_price) || 0;
-      const itemCat = toBillCategory(it.item_category, linkedBill.bill_category || "mix");
-      chosen.push({
-        id: `ret-from-bill-${Date.now()}-${idx}`,
-        item_category: itemCat,
-        name: it.item_name,
-        brand: it.brand || "",
-        unit: it.unit || DEFAULT_UNITS[itemCat] || "UNIT",
-        qty: String(qtyVal),
-        rate: String(rateVal),
-        amount: Number((qtyVal * rateVal).toFixed(2)),
-      });
-    });
-
-    if (chosen.length === 0) return;
-    setCategory(linkedBill.bill_category);
-    setLineItems(chosen);
-    if (!reason.trim()) {
-      setReason(`Return against Bill #${linkedBill.bill_number}`);
+    if (!selectedCustomerId || !selectedCustomer) {
+      setError("Please select or create a Customer / Party first.");
+      return;
     }
-  };
 
-  const handleLineChange = (
-    idx: number,
-    field: keyof ReturnLineDraft,
-    value: string
-  ) => {
-    setLineItems((prev) =>
-      prev.map((row, i) => {
-        if (i !== idx) return row;
-        const next: ReturnLineDraft = { ...row, [field]: value };
+    const dateCheck = validateTransactionDate(returnDate, { label: "Return Date" });
+    if (!dateCheck.ok) {
+      setError(dateCheck.error || "Invalid return date.");
+      return;
+    }
 
-        // Catalog auto-fill when picking Cement brand or Rod size or catalog item
-        if (field === "item_category") {
-          const catVal = value as BillCategory;
-          next.item_category = catVal;
-          next.unit = DEFAULT_UNITS[catVal] || row.unit;
-        }
-        if (row.item_category === "cement" && field === "brand") {
-          next.name = `${value} Cement`;
-          const found = cementBrands.find((b) => b.name === value);
-          if (found?.defaultRate) next.rate = String(found.defaultRate);
-        }
-        if (row.item_category === "rod" && field === "name") {
-          const found = rodSizes.find((s) => value.includes(s.size));
-          if (found?.defaultRate) next.rate = String(found.defaultRate);
-        }
-        if (
-          row.item_category !== "cement" &&
-          row.item_category !== "rod" &&
-          field === "name"
-        ) {
-          const matchedHw = returnProductSuggestions.find(
-            (h) => h.name.toLowerCase() === value.trim().toLowerCase()
-          );
-          if (matchedHw) {
-            if (matchedHw.unit) next.unit = matchedHw.unit;
-            if (matchedHw.brand && !next.brand) next.brand = matchedHw.brand;
-            if (matchedHw.rate && !next.rate) {
-              next.rate = String(matchedHw.rate);
-            }
+    const validCement = cementItems.filter((it) => (parseFloat(it.bags) || 0) > 0);
+    const validRod = rodItems.filter((it) => (parseFloat(it.kg) || 0) > 0);
+    const validOthersByCategory: Array<{ cat: OtherBillCategory; items: DailyItemInput[] }> = [];
+
+    for (const catKey of OTHER_BILL_CATEGORIES) {
+      const entered = (dailyItemsByCategory[catKey] || []).filter(
+        (it) => it.item_name.trim() !== "" || (parseFloat(it.qty) || 0) > 0
+      );
+      if (entered.length > 0) {
+        for (const it of entered) {
+          if (!it.item_name.trim()) {
+            const cName = getCategoryConfig(catKey).label;
+            setError(`Please enter an Item Description in ${cName}.`);
+            return;
+          }
+          if ((parseFloat(it.qty) || 0) <= 0) {
+            const cName = getCategoryConfig(catKey).label;
+            setError(`Quantity must be greater than 0 for "${it.item_name}" in ${cName}.`);
+            return;
           }
         }
-
-        const q = parseFloat(next.qty) || 0;
-        const r = parseFloat(next.rate) || 0;
-        next.amount = Number((q * r).toFixed(2));
-        return next;
-      })
-    );
-  };
-
-  const returnProductSuggestions = useMemo(
-    () => getUnifiedProductSuggestions(category, { hardwareItems, bills: allBills }),
-    [category, hardwareItems, allBills, savedProductRev]
-  );
-
-  const handleAddRow = () => {
-    if (category === "cement") {
-      const b = cementBrands.filter((x) => x.isActive)[0];
-      const brandName = b?.name || "LNT";
-      setLineItems((prev) => [
-        ...prev,
-        {
-          id: `ret-line-${Date.now()}-${prev.length}`,
-          item_category: "cement",
-          name: `${brandName} Cement`,
-          brand: brandName,
-          unit: "Bags",
-          qty: "",
-          rate: b?.defaultRate ? String(b.defaultRate) : "",
-          amount: 0,
-        },
-      ]);
-      return;
-    }
-    if (category === "rod") {
-      const s = rodSizes.filter((x) => x.isActive)[0];
-      const sizeName = s?.size || "10mm";
-      setLineItems((prev) => [
-        ...prev,
-        {
-          id: `ret-line-${Date.now()}-${prev.length}`,
-          item_category: "rod",
-          name: `TMT Steel Rod ${sizeName}`,
-          brand: "",
-          unit: "Kg",
-          qty: "",
-          rate: s?.defaultRate ? String(s.defaultRate) : "",
-          amount: 0,
-        },
-      ]);
-      return;
-    }
-    setLineItems((prev) => [...prev, makeEmptyLine(category)]);
-  };
-
-  const handleRemoveRow = (idx: number) => {
-    if (lineItems.length <= 1) return;
-    setLineItems((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const goodsSubtotal = useMemo(
-    () => Number(lineItems.reduce((s, it) => s + (it.amount || 0), 0).toFixed(2)),
-    [lineItems]
-  );
-
-  const loadingTotal = (parseFloat(labourLoadingQty) || 0) * (parseFloat(labourLoadingRate) || 0);
-  const unloadingTotal = (parseFloat(labourUnloadingQty) || 0) * (parseFloat(labourUnloadingRate) || 0);
-  const extraLoadTotal = (parseFloat(labourExtraLoadQty) || 0) * (parseFloat(labourExtraLoadRate) || 0);
-  const labourVal = Number((loadingTotal + unloadingTotal + extraLoadTotal).toFixed(2));
-  const transportVal = Number((parseFloat(transportCost) || 0).toFixed(2));
-  const grandTotal = Number((goodsSubtotal + labourVal + transportVal).toFixed(2));
-
-  const labourChargeRows = [
-    {
-      key: "loading",
-      label: "Labour Loading",
-      qty: labourLoadingQty,
-      rate: labourLoadingRate,
-      setQty: setLabourLoadingQty,
-      setRate: setLabourLoadingRate,
-      total: loadingTotal,
-    },
-    {
-      key: "unloading",
-      label: "Labour Unloading",
-      qty: labourUnloadingQty,
-      rate: labourUnloadingRate,
-      setQty: setLabourUnloadingQty,
-      setRate: setLabourUnloadingRate,
-      total: unloadingTotal,
-    },
-    {
-      key: "extra_load",
-      label: "Labour Extra Load",
-      qty: labourExtraLoadQty,
-      rate: labourExtraLoadRate,
-      setQty: setLabourExtraLoadQty,
-      setRate: setLabourExtraLoadRate,
-      total: extraLoadTotal,
-    },
-  ];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cust = customers.find((c) => c.id === selectedCustomerId);
-    if (!cust) return;
-
-    const validRows = lineItems.filter(
-      (r) => r.name.trim() && (parseFloat(r.qty) || 0) > 0
-    );
-    if (validRows.length === 0 || grandTotal <= 0) return;
-
-    const billItems: BillItem[] = validRows.map((row, idx) => ({
-      id: `ret-item-${Date.now()}-${idx + 1}`,
-      bill_id: "",
-      item_category: row.item_category,
-      item_name: row.name.trim(),
-      brand: row.brand.trim() || undefined,
-      quantity: parseFloat(row.qty) || 0,
-      unit: row.unit.trim() || DEFAULT_UNITS[row.item_category] || "UNIT",
-      unit_price: parseFloat(row.rate) || 0,
-      total_amount: Number(row.amount.toFixed(2)),
-    }));
-
-    const hasStructuredLabour =
-      loadingTotal > 0 || unloadingTotal > 0 || extraLoadTotal > 0;
-    const labour_details = hasStructuredLabour
-      ? {
-          total_labour: labourVal,
-          ...(loadingTotal > 0
-            ? {
-                loading: {
-                  qty: parseFloat(labourLoadingQty) || 0,
-                  rate: parseFloat(labourLoadingRate) || 0,
-                  total: Number(loadingTotal.toFixed(2)),
-                },
-              }
-            : {}),
-          ...(unloadingTotal > 0
-            ? {
-                unloading: {
-                  qty: parseFloat(labourUnloadingQty) || 0,
-                  rate: parseFloat(labourUnloadingRate) || 0,
-                  total: Number(unloadingTotal.toFixed(2)),
-                },
-              }
-            : {}),
-          ...(extraLoadTotal > 0
-            ? {
-                extra_load: {
-                  qty: parseFloat(labourExtraLoadQty) || 0,
-                  rate: parseFloat(labourExtraLoadRate) || 0,
-                  total: Number(extraLoadTotal.toFixed(2)),
-                },
-              }
-            : {}),
-        }
-      : undefined;
-
-    if (labourVal > 0) {
-      billItems.push({
-        id: `ret-item-labour-${Date.now()}`,
-        bill_id: "",
-        item_name: "Return Labour Charge",
-        item_category: category,
-        quantity: 1,
-        unit: "SERVICE",
-        unit_price: labourVal,
-        total_amount: labourVal,
-      });
-    }
-    if (transportVal > 0) {
-      billItems.push({
-        id: `ret-item-transport-${Date.now()}`,
-        bill_id: "",
-        item_name: "Return Transport Charge",
-        item_category: category,
-        quantity: 1,
-        unit: "SERVICE",
-        unit_price: transportVal,
-        total_amount: transportVal,
-      });
-    }
-
-    const legacyItemType =
-      category === "daily"
-        ? "ELECTRIC"
-        : category === "rod"
-        ? "ROD"
-        : category.toUpperCase();
-
-    const session = getClientSession();
-    const actor =
-      session?.user?.fullName || session?.user?.username || "Store Manager";
-
-    if (editingReturn) {
-      const res = updateSalesReturn(
-        editingReturn.id,
-        {
-          original_bill_id: linkedBill?.id || undefined,
-          original_bill_number: linkedBill?.bill_number || undefined,
-          return_category: category,
-          customer_id: cust.id,
-          customer_name: cust.name,
-          return_date: returnDate,
-          item_type: legacyItemType,
-          subtotal: goodsSubtotal,
-          labour_amount: labourVal,
-          labour_details,
-          transport_amount: transportVal,
-          amount: grandTotal,
-          items: billItems,
-          reason:
-            reason.trim() ||
-            validRows.map((r) => `${r.qty} ${r.unit} ${r.name}`).join(", "),
-          notes: notes.trim(),
-          status: editingReturn.status === "pending_review" ? "approved" : editingReturn.status,
-          is_verified: true,
-          is_imported: editingReturn.is_imported ?? false,
-        },
-        actor
-      );
-      if (!res.success || !res.salesReturn) {
-        alert(res.error || "Failed to update sales return.");
-        return;
+        validOthersByCategory.push({ cat: catKey, items: entered });
       }
-      setIsUpdateSuccess(true);
-      setSuccessReturn(res.salesReturn);
+    }
+
+    const totalEnteredCount =
+      validCement.length +
+      validRod.length +
+      validOthersByCategory.reduce((s, g) => s + g.items.length, 0);
+
+    if (totalEnteredCount === 0 && grandTotal <= 0) {
+      setError("Please enter at least one returned item before posting the sales return.");
       return;
     }
 
-    const retDateCheck = validateTransactionDate(returnDate, { label: "Sales Return Date" });
-    if (!retDateCheck.ok) {
-      alert(retDateCheck.error);
-      return;
+    if (validOthersByCategory.length > 0) {
+      const toSave = validOthersByCategory.flatMap(({ cat, items }) =>
+        items.map((it) => ({
+          name: it.item_name.trim(),
+          brand: it.brand.trim() || undefined,
+          unit: it.unit.trim() || DEFAULT_UNITS[cat],
+          rate: parseFloat(it.rate) || 0,
+          category: cat,
+          incrementUsage: true,
+        }))
+      );
+      upsertSavedProductsBatch(toSave);
+      setSavedCatalogVersion((v) => v + 1);
     }
 
-    const retNumber = generateSalesReturnNumber(category, getReturns());
-    const created = createSalesReturn(
-      {
-        return_number: retNumber,
-        original_bill_id: linkedBill?.id || undefined,
-        original_bill_number: linkedBill?.bill_number || undefined,
-        return_category: category,
-        customer_id: cust.id,
-        customer_name: cust.name,
-        return_date: retDateCheck.ymd,
-        item_type: legacyItemType,
+    setIsSubmitting(true);
+
+    try {
+      const billRefId = editingReturn?.id || linkedBill?.id || `ret-${Date.now()}`;
+      const returnItems: BillItem[] = [];
+
+      validCement.forEach((it, idx) => {
+        returnItems.push({
+          id: `item-cem-${Date.now()}-${idx}`,
+          bill_id: billRefId,
+          item_name: `${it.brand} Cement`,
+          brand: it.brand,
+          item_category: "cement",
+          quantity: parseFloat(it.bags) || 0,
+          unit: "Bags",
+          unit_price: parseFloat(it.rate) || 0,
+          total_amount: it.amount,
+        });
+      });
+
+      validRod.forEach((it, idx) => {
+        const unitLabel = it.unit === "PCS" ? "PCS" : "KG";
+        returnItems.push({
+          id: `item-rod-${Date.now()}-${idx}`,
+          bill_id: billRefId,
+          item_name: `${it.size} Rod${it.brand ? ` (${it.brand})` : ""}`,
+          brand: it.brand || undefined,
+          item_category: "rod",
+          quantity: parseFloat(it.kg) || 0,
+          unit: unitLabel,
+          unit_price: parseFloat(it.rate) || 0,
+          total_amount: it.amount,
+        });
+      });
+
+      validOthersByCategory.forEach(({ cat, items }) => {
+        items.forEach((it, idx) => {
+          returnItems.push({
+            id: `item-${cat}-${Date.now()}-${idx}`,
+            bill_id: billRefId,
+            item_name: it.item_name.trim(),
+            brand: it.brand.trim() || undefined,
+            item_category: cat,
+            quantity: parseFloat(it.qty) || 0,
+            unit: it.unit.trim() || DEFAULT_UNITS[cat],
+            unit_price: parseFloat(it.rate) || 0,
+            total_amount: it.amount,
+          });
+        });
+      });
+
+      let primaryCategory: BillCategory = category;
+      if (getCategoryEnteredTotal(category) <= 0) {
+        if (validCement.length > 0) primaryCategory = "cement";
+        else if (validRod.length > 0) primaryCategory = "rod";
+        else if (validOthersByCategory.length > 0) primaryCategory = validOthersByCategory[0].cat;
+      }
+
+      if (lLoadingAmt > 0) {
+        returnItems.push({
+          id: `item-ll-${Date.now()}`,
+          bill_id: billRefId,
+          item_name: `Labour Loading (${lLoadingQtyNum} Qty)`,
+          item_category: primaryCategory,
+          quantity: lLoadingQtyNum || 1,
+          unit: "SERVICE",
+          unit_price: lLoadingRateNum || lLoadingAmt,
+          total_amount: lLoadingAmt,
+        });
+      }
+      if (lUnloadingAmt > 0) {
+        returnItems.push({
+          id: `item-lu-${Date.now()}`,
+          bill_id: billRefId,
+          item_name: `Labour Unloading (${lUnloadingQtyNum} Qty)`,
+          item_category: primaryCategory,
+          quantity: lUnloadingQtyNum || 1,
+          unit: "SERVICE",
+          unit_price: lUnloadingRateNum || lUnloadingAmt,
+          total_amount: lUnloadingAmt,
+        });
+      }
+      if (lExtraAmt > 0) {
+        returnItems.push({
+          id: `item-le-${Date.now()}`,
+          bill_id: billRefId,
+          item_name: `Labour Extra Load (${lExtraQtyNum} Qty)`,
+          item_category: primaryCategory,
+          quantity: lExtraQtyNum || 1,
+          unit: "SERVICE",
+          unit_price: lExtraRateNum || lExtraAmt,
+          total_amount: lExtraAmt,
+        });
+      }
+      if (staffStockAmt > 0) {
+        returnItems.push({
+          id: `item-ss-${Date.now()}`,
+          bill_id: billRefId,
+          item_name: `Staff & Stock Charges (${staffStockQtyNum} Qty)`,
+          item_category: primaryCategory,
+          quantity: staffStockQtyNum || 1,
+          unit: "SERVICE",
+          unit_price: staffStockRateNum || staffStockAmt,
+          total_amount: staffStockAmt,
+        });
+      }
+      if (tCharge > 0) {
+        returnItems.push({
+          id: `item-tr-${Date.now()}`,
+          bill_id: billRefId,
+          item_name: "Transport & Delivery Charges",
+          item_category: primaryCategory,
+          quantity: 1,
+          unit: "SERVICE",
+          unit_price: tCharge,
+          total_amount: tCharge,
+        });
+      }
+
+      const cementDetailsPayload =
+        validCement.length > 0
+          ? {
+              cement_type: validCement.map((c) => c.brand).join(", "),
+              qty_bags: totalCementBags,
+              unit_rate: totalCementBags > 0 ? round2(cementTotal / totalCementBags) : 0,
+              amount: cementTotal,
+            }
+          : undefined;
+
+      const rodDetailsPayload =
+        validRod.length > 0
+          ? {
+              rod_size: validRod.map((r) => `${r.size} (${r.unit})`).join(", "),
+              qty_kg: round2(totalRodKg + totalRodPcs),
+              rate_per_kg:
+                totalRodKg + totalRodPcs > 0
+                  ? round2(rodTotal / (totalRodKg + totalRodPcs))
+                  : 0,
+              amount: rodTotal,
+            }
+          : undefined;
+
+      const dailyDetailsPayload =
+        validOthersByCategory.length > 0
+          ? {
+              item_type: validOthersByCategory
+                .map(({ cat }) => getCategoryConfig(cat).label)
+                .join(", "),
+              amount: validOthersByCategory.reduce(
+                (s, g) => s + (otherCategoryTotals[g.cat] || 0),
+                0
+              ),
+            }
+          : undefined;
+
+      const labourDetailsPayload: LabourDetails | undefined =
+        totalLabourAmount > 0 || staffStockAmt > 0
+          ? {
+              loading:
+                lLoadingAmt > 0 || lLoadingQtyNum > 0
+                  ? { qty: lLoadingQtyNum, rate: lLoadingRateNum, total: lLoadingAmt }
+                  : undefined,
+              unloading:
+                lUnloadingAmt > 0 || lUnloadingQtyNum > 0
+                  ? { qty: lUnloadingQtyNum, rate: lUnloadingRateNum, total: lUnloadingAmt }
+                  : undefined,
+              extra_load:
+                lExtraAmt > 0 || lExtraQtyNum > 0
+                  ? { qty: lExtraQtyNum, rate: lExtraRateNum, total: lExtraAmt }
+                  : undefined,
+              staff_stock:
+                staffStockAmt > 0 || staffStockQtyNum > 0
+                  ? { qty: staffStockQtyNum, rate: staffStockRateNum, total: staffStockAmt }
+                  : undefined,
+              total_labour: totalLabourAmount,
+            }
+          : undefined;
+
+      const itemTypeLabel =
+        primaryCategory === "cement"
+          ? "CEMENT"
+          : primaryCategory === "rod"
+            ? "ROD"
+            : getCategoryConfig(primaryCategory).label.toUpperCase();
+
+      const returnPayload: Omit<SalesReturn, "id" | "created_at" | "return_number"> = {
+        return_date: dateCheck.ymd,
+        customer_id: selectedCustomer.id,
+        customer_name: selectedCustomer.name,
+        return_category: primaryCategory,
+        item_type: itemTypeLabel,
+        original_bill_id: linkedBill?.id,
+        original_bill_number: linkedBill?.bill_number,
+        items: returnItems,
+        cement_details: cementDetailsPayload,
+        rod_details: rodDetailsPayload,
+        daily_details: dailyDetailsPayload,
+        labour_details: labourDetailsPayload,
+        labour_amount: totalLabourAmount,
+        transport_amount: tCharge,
+        staff_stock_amount: staffStockAmt,
         subtotal: goodsSubtotal,
-        labour_amount: labourVal,
-        labour_details,
-        transport_amount: transportVal,
+        categories_subtotal: categoriesSubtotal,
+        grand_total_before_round_off: grandTotalBeforeRoundOff,
+        round_off_amount: roundOffAmount,
+        final_invoice_total: grandTotal,
         amount: grandTotal,
-        items: billItems,
+        status: editingReturn?.status || "approved",
+        is_verified: editingReturn?.is_verified ?? true,
+        is_imported: editingReturn?.is_imported ?? false,
         reason:
           reason.trim() ||
-          validRows.map((r) => `${r.qty} ${r.unit} ${r.name}`).join(", "),
-        notes: notes.trim(),
-        status: "approved",
-        is_verified: true,
-        is_imported: false,
-      },
-      actor
-    );
+          (linkedBill
+            ? `Sales Return against Bill #${linkedBill.bill_number}`
+            : `Direct Sales Return (${getCategoryConfig(primaryCategory).label})`),
+      };
 
-    setIsUpdateSuccess(false);
-    setSuccessReturn(created);
+      let resultReturn: SalesReturn;
+      if (editingReturn) {
+        const res = updateSalesReturn(editingReturn.id, returnPayload, "Admin User");
+        if (!res.success || !res.salesReturn) {
+          setError(res.error || "Failed to update sales return.");
+          setIsSubmitting(false);
+          return;
+        }
+        resultReturn = res.salesReturn;
+      } else {
+        resultReturn = createSalesReturn(
+          {
+            ...returnPayload,
+            return_number: previewReturnNumber,
+          },
+          "Admin User"
+        );
+      }
+
+      await flushPendingErpSync();
+      const postSync = getErpSyncStatus();
+      setLiveSyncStatus(postSync);
+      if (postSync.state === "error") {
+        setSyncErrorMsg(
+          postSync.error ||
+            "Saved locally, but Supabase cloud sync failed. Check your connection or Retry Sync."
+        );
+      } else {
+        setSyncConfirmed(true);
+      }
+
+      setAllReturns(getReturns());
+      setSavedReturn(resultReturn);
+      refreshMasterCatalogs();
+      setIsSubmitting(false);
+    } catch (err) {
+      console.error(err);
+      setError("Failed to save sales return. Please check your entries.");
+      setIsSubmitting(false);
+    }
   };
 
-  return (
-    <div className="w-full mx-auto space-y-5 pb-24 md:pb-6">
-      {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/returns"
-            className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-            aria-label="Back to Sales Returns"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              {editingReturn
-                ? `Edit Sales Return #${editingReturn.return_number}`
-                : "Create Sales Return Bill"}
-            </h1>
-            <p className="text-xs text-slate-500">
-              Enter returned items just like a sales bill — ledger, stock &amp; Customer Record reconcile automatically
-            </p>
-          </div>
-        </div>
-        {editingReturn && !successReturn && (
-          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold">
-            Editing #{editingReturn.return_number}
-          </span>
-        )}
-      </div>
+  // Success Receipt Screen (Sales Bill Parity)
+  if (savedReturn) {
+    const isSynced = syncConfirmed && !syncErrorMsg;
+    const savedCategory = inferCategoryFromReturn(savedReturn);
+    const savedAmount = Number(savedReturn.amount) || 0;
 
-      {successReturn ? (
-        <div className="bg-white rounded-2xl p-8 border border-emerald-200 shadow-sm text-center space-y-4">
-          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-            <Undo2 className="w-8 h-8" />
+    return (
+      <div className="max-w-3xl mx-auto my-8 bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div className="text-center mb-6">
+          <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3">
+            <CheckCircle2 className="w-9 h-9" />
           </div>
-          <h2 className="text-xl font-bold text-slate-900">
-            Sales Return #{successReturn.return_number}{" "}
-            {isUpdateSuccess ? "Updated" : "Posted"} Successfully!
+          <h2 className="text-2xl font-bold text-slate-900">
+            {editingReturn ? "Sales Return Updated!" : "Sales Return Recorded & Customer Credited!"}
           </h2>
-          <p className="text-xs text-slate-600 max-w-md mx-auto">
-            Return credit of {formatCurrency(successReturn.amount)} has been credited to{" "}
-            <strong>{successReturn.customer_name}</strong>
-            {successReturn.original_bill_number
-              ? ` (against Bill #${successReturn.original_bill_number})`
-              : ""}
-            .
+          <p className="text-slate-600 mt-1 text-sm">
+            Return Voucher{" "}
+            <span className="font-mono font-bold text-slate-900">
+              #{savedReturn.return_number}
+            </span>{" "}
+            for <span className="font-semibold text-slate-900">{savedReturn.customer_name}</span>
           </p>
 
-          {successReturn.items && successReturn.items.length > 0 && (
-            <div className="max-w-lg mx-auto p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-left space-y-2">
-              <div className="font-bold text-slate-700 text-[11px] uppercase tracking-wider flex items-center justify-between border-b border-slate-200 pb-1.5">
-                <span>
-                  Returned Items ({successReturn.items.filter((i) => i.unit !== "SERVICE").length})
+          <div className="mt-3 flex justify-center">
+            {isSynced ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                <Cloud className="w-3.5 h-3.5" />
+                Saved to Supabase Database (Synced across all devices)
+              </span>
+            ) : (
+              <div className="flex flex-col items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-xs font-bold">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {syncErrorMsg || "Pending Supabase Cloud Save"}
                 </span>
-                <span>Credit Amount</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await flushPendingErpSync();
+                    const st = getErpSyncStatus();
+                    setLiveSyncStatus(st);
+                    if (st.state !== "error") {
+                      setSyncConfirmed(true);
+                      setSyncErrorMsg(null);
+                    } else {
+                      setSyncErrorMsg(st.error || "Sync still failing");
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" /> Retry Save to Supabase
+                </button>
               </div>
-              {successReturn.items
-                .filter((i) => i.unit !== "SERVICE")
-                .map((it, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-slate-700 gap-2">
-                    <span className="font-medium">
-                      {it.item_name}
-                      {it.brand ? (
-                        <span className="text-blue-700 font-semibold"> ({it.brand})</span>
-                      ) : null}{" "}
-                      <span className="text-slate-400 font-normal">
-                        ({it.quantity} {it.unit} @ {formatCurrency(it.unit_price)})
-                      </span>
-                    </span>
-                    <span className="font-bold text-rose-700 font-mono">
-                      -{formatCurrency(it.total_amount)}
-                    </span>
-                  </div>
-                ))}
+            )}
+          </div>
+        </div>
+
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 mb-6 text-left space-y-2.5 text-sm">
+          <div className="flex justify-between">
+            <span className="text-slate-500">Customer / Party:</span>
+            <span className="font-bold text-slate-900">{savedReturn.customer_name}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Primary Category:</span>
+            <span className="font-semibold text-blue-700">
+              {getCategoryConfig(savedCategory).label}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500">Return Date:</span>
+            <span className="font-medium text-slate-900">{formatDate(savedReturn.return_date)}</span>
+          </div>
+          {savedReturn.original_bill_number && (
+            <div className="flex justify-between">
+              <span className="text-slate-500">Against Original Bill:</span>
+              <span className="font-mono font-bold text-slate-800">
+                #{savedReturn.original_bill_number}
+              </span>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Link
-              href="/returns"
-              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
-            >
-              View Sales Returns Register
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setSuccessReturn(null);
-                setEditingReturn(null);
-                setLinkedBillId("");
-                setReason("");
-                setNotes("");
-                setLineItems([makeEmptyLine(category)]);
-                setLabourLoadingQty("");
-                setLabourLoadingRate("");
-                setLabourUnloadingQty("");
-                setLabourUnloadingRate("");
-                setLabourExtraLoadQty("");
-                setLabourExtraLoadRate("");
-                setTransportCost("");
-              }}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
-            >
-              + New Sales Return
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Step 1: Customer Combobox + Return Date */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
-              {/* Customer Combobox (col-span-8) */}
-              <div className="md:col-span-8 relative space-y-1.5" ref={dropdownRef}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-slate-700">
-                    Customer / Party <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowAddCustomerModal(true)}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-900"
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>+ New Party</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSelectUnknownCustomer}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-800"
-                    >
-                      <Zap className="w-3 h-3 text-amber-500" />
-                      <span>Retail (UNKNOWN)</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    required
-                    value={customerSearch}
-                    onFocus={() => setIsDropdownOpen(true)}
-                    onClick={() => setIsDropdownOpen(true)}
-                    onChange={(e) => {
-                      setCustomerSearch(e.target.value);
-                      setSelectedCustomerId("");
-                      setIsDropdownOpen(true);
-                    }}
-                    placeholder="Type party name, phone or code..."
-                    className={`w-full pl-9 pr-9 py-2 text-xs rounded-xl border font-semibold bg-white focus:outline-none focus:ring-2 ${
-                      selectedCustomerId
-                        ? "border-blue-400 ring-2 ring-blue-500/20 text-slate-900"
-                        : "border-slate-300 focus:border-blue-500 focus:ring-blue-500/20 text-slate-800"
-                    }`}
-                  />
-                  {customerSearch ? (
-                    <button
-                      type="button"
-                      onClick={handleClearCustomer}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                      aria-label="Clear selected customer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <ChevronDown className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  )}
-                </div>
-
-                {isDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-40 bg-white rounded-xl border border-slate-200 shadow-2xl max-h-60 overflow-y-auto divide-y divide-slate-100">
-                    <div className="p-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 flex items-center justify-between sticky top-0 border-b border-slate-200">
-                      <span>Matching Customers ({matchingCustomers.length})</span>
-                      <span>Click to select</span>
-                    </div>
-                    {matchingCustomers.length > 0 ? (
-                      matchingCustomers.map((c) => (
-                        <button
-                          type="button"
-                          key={c.id}
-                          onClick={() => handleSelectCustomer(c)}
-                          className={`w-full text-left p-2.5 hover:bg-blue-50/80 flex items-center justify-between text-xs ${
-                            selectedCustomerId === c.id ? "bg-blue-50 font-bold" : ""
-                          }`}
-                        >
-                          <div>
-                            <div className="font-bold text-slate-900">{c.name}</div>
-                            <div className="text-[10px] text-slate-400">
-                              {c.code || ""} {c.phone ? `• ${c.phone}` : ""}
-                            </div>
-                          </div>
-                          <span
-                            className={`text-[11px] font-mono font-bold ${
-                              c.current_balance > 0 ? "text-rose-600" : "text-emerald-600"
-                            }`}
-                          >
-                            Due: {formatCurrency(c.current_balance)}
-                          </span>
-                        </button>
-                      ))
-                    ) : (
-                      <div className="p-3 text-center text-xs text-slate-500">
-                        No matching party found.
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {selectedCustomer && (
-                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200/80 text-xs flex items-center justify-between mt-1">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <div>
-                        <div className="font-bold text-emerald-950">{selectedCustomer.name}</div>
-                        <div className="text-[11px] text-emerald-700">
-                          {selectedCustomer.phone || selectedCustomer.code || "Registered Customer"}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="font-bold text-emerald-800 text-xs font-mono">
-                      Ledger Due: {formatCurrency(selectedCustomer.current_balance)}
-                    </span>
-                  </div>
-                )}
+          {savedReturn.items && savedReturn.items.length > 0 && (
+            <div className="pt-2 border-t border-slate-200">
+              <div className="text-xs font-bold text-slate-500 uppercase mb-1.5">
+                Returned Items &amp; Charges
               </div>
-
-              {/* Return Date (col-span-4) */}
-              <div className="md:col-span-4 space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
-                  Return Date <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="date"
-                  required
-                  max={getTodayDateString()}
-                  value={returnDate}
-                  onChange={(e) => setReturnDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-                />
-                <p className="text-[11px] text-slate-400">Defaulted to today ({returnDate})</p>
+              <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                {savedReturn.items.map((it, i) => (
+                  <div key={i} className="flex justify-between text-xs text-slate-700">
+                    <span className="font-medium">
+                      {it.item_name}{" "}
+                      <span className="text-slate-400">
+                        ({it.quantity} {it.unit} × ₹{it.unit_price})
+                      </span>
+                    </span>
+                    <span className="font-semibold">{formatCurrency(it.total_amount)}</span>
+                  </div>
+                ))}
               </div>
             </div>
+          )}
 
-            {/* Optional Sold Bill Item Picker ("Sold 10 items -> Pick 2 returned items") */}
-            {selectedCustomer && customerBills.length > 0 && (
-              <div className="rounded-xl border border-indigo-200/90 bg-indigo-50/40 p-3.5 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-indigo-950">
-                        Pick Returned Items from Previous Sold Bill (Optional)
-                      </div>
-                      <div className="text-[11px] text-indigo-700">
-                        Select a customer invoice to check only the returned items (e.g. 2 of 10 sold) and adjust quantities
-                      </div>
-                    </div>
-                  </div>
-                  <select
-                    value={linkedBillId}
-                    onChange={(e) => setLinkedBillId(e.target.value)}
-                    aria-label="Select original customer bill"
-                    className="px-3 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-bold text-slate-800 min-w-[230px]"
-                  >
-                    <option value="">— Enter Return Items Manually —</option>
-                    {customerBills.map((b) => {
-                      const cnt = (b.items || []).filter((i) => i.unit !== "SERVICE").length;
-                      return (
-                        <option key={b.id} value={b.id}>
-                          #{b.bill_number} • {formatDate(b.bill_date)} • {formatCurrency(b.total_amount)} ({cnt} item{cnt === 1 ? "" : "s"})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-
-                {linkedBill && linkedBillGoods.length > 0 && (
-                  <div className="bg-white rounded-xl border border-indigo-200 overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-indigo-50/70 text-indigo-950 text-[10px] font-bold uppercase border-b border-indigo-100">
-                          <tr>
-                            <th className="py-2 px-3 w-10 text-center">Pick</th>
-                            <th className="py-2 px-3">Sold Item</th>
-                            <th className="py-2 px-3">Category</th>
-                            <th className="py-2 px-3 text-right">Sold Qty</th>
-                            <th className="py-2 px-3 text-center w-28">Return Qty</th>
-                            <th className="py-2 px-3 text-right">Unit Rate</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {linkedBillGoods.map((it, idx) => {
-                            const key = it.id || `b-item-${idx}`;
-                            const entry = billPickerSelection[key] || {
-                              selected: false,
-                              qty: String(it.quantity || ""),
-                            };
-                            const itemCat = it.item_category || linkedBill.bill_category;
-                            return (
-                              <tr
-                                key={key}
-                                className={entry.selected ? "bg-indigo-50/40" : "hover:bg-slate-50"}
-                              >
-                                <td className="py-2 px-3 text-center">
-                                  <input
-                                    type="checkbox"
-                                    checked={entry.selected}
-                                    onChange={(e) =>
-                                      setBillPickerSelection((prev) => ({
-                                        ...prev,
-                                        [key]: { ...entry, selected: e.target.checked },
-                                      }))
-                                    }
-                                    aria-label={`Select ${it.item_name} for return`}
-                                    className="w-4 h-4 accent-indigo-600 rounded"
-                                  />
-                                </td>
-                                <td className="py-2 px-3 font-semibold text-slate-900">
-                                  {it.item_name}
-                                  {it.brand ? (
-                                    <span className="ml-1 text-[10px] text-slate-500">
-                                      ({it.brand})
-                                    </span>
-                                  ) : null}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
-                                    {getCategoryConfig(itemCat).shortLabel}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono text-slate-600">
-                                  {it.quantity} {it.unit}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <input
-                                    type="number"
-                                    step="any"
-                                    min="0.001"
-                                    max={it.quantity || undefined}
-                                    value={entry.qty}
-                                    onChange={(e) =>
-                                      setBillPickerSelection((prev) => ({
-                                        ...prev,
-                                        [key]: { selected: true, qty: e.target.value },
-                                      }))
-                                    }
-                                    aria-label={`Return quantity for ${it.item_name}`}
-                                    className="w-full px-2 py-1 rounded border border-indigo-200 text-center font-mono font-bold text-slate-900"
-                                  />
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono">
-                                  {formatCurrency(it.unit_price)}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div className="p-2.5 bg-indigo-50/50 border-t border-indigo-100 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-indigo-800">
-                        Check returned item(s), adjust return quantity, then click Load.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleLoadSelectedBillItems}
-                        disabled={!Object.values(billPickerSelection).some((v) => v.selected)}
-                        className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold shadow-2xs transition-colors"
-                      >
-                        Load Checked Items into Return
-                      </button>
-                    </div>
-                  </div>
-                )}
+          <div className="pt-2 border-t border-slate-200 space-y-1 text-xs text-slate-600">
+            <div className="flex justify-between">
+              <span>Sum of All Categories &amp; Charges:</span>
+              <span className="font-semibold text-slate-900">
+                {formatCurrency(savedReturn.categories_subtotal ?? savedAmount)}
+              </span>
+            </div>
+            {(savedReturn.round_off_amount ?? 0) !== 0 && (
+              <div className="flex justify-between">
+                <span>Round Off:</span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {(savedReturn.round_off_amount ?? 0) >= 0 ? "+" : ""}
+                  {(savedReturn.round_off_amount ?? 0).toFixed(2)}
+                </span>
               </div>
             )}
           </div>
 
-          {/* Step 2: Single 9 Category Pill Selector (Identical to Sales Bill) */}
-          <div className="space-y-2">
-            <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider px-0.5">
-              Select Product Category
+          <div className="flex justify-between text-base pt-2 border-t border-slate-200">
+            <span className="font-bold text-slate-900">Total Return Credit (Ledger −):</span>
+            <span className="font-extrabold text-emerald-700">
+              −{formatCurrency(savedAmount)}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-3 justify-center">
+          <Link
+            href={`/returns/new?edit=${savedReturn.id}`}
+            onClick={() => {
+              setSavedReturn(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold rounded-xl text-sm transition-colors"
+          >
+            <Edit3 className="w-4 h-4" /> Edit Return
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setSavedReturn(null);
+              setEditingReturn(null);
+              setSelectedBillId("");
+              setShowBillItemsPanel(false);
+              setCementItems([
+                {
+                  id: `c-${Date.now()}`,
+                  brand: cementBrands.find((b) => b.isActive)?.name || "LNT",
+                  bags: "",
+                  rate: cementBrands.find((b) => b.isActive)?.defaultRate
+                    ? String(cementBrands.find((b) => b.isActive)?.defaultRate)
+                    : "",
+                  amount: 0,
+                },
+              ]);
+              setRodItems([
+                {
+                  id: `r-${Date.now()}`,
+                  size: rodSizes.find((s) => s.isActive)?.size || "10mm",
+                  brand: "",
+                  unit: "KG",
+                  kg: "",
+                  rate: rodSizes.find((s) => s.isActive)?.defaultRate
+                    ? String(rodSizes.find((s) => s.isActive)?.defaultRate)
+                    : "",
+                  amount: 0,
+                },
+              ]);
+              setDailyItemsByCategory(createInitialDailyMap());
+              setLabourLoadingQty("");
+              setLabourLoadingRate("");
+              setLabourUnloadingQty("");
+              setLabourUnloadingRate("");
+              setLabourExtraLoadQty("");
+              setLabourExtraLoadRate("");
+              setStaffStockQty("");
+              setStaffStockRate("");
+              setTransportCharge("");
+              setReason("");
+              setReturnDate(getTodayDateString());
+              router.replace("/returns/new");
+            }}
+            className="px-4 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-sm transition-colors cursor-pointer"
+          >
+            + Record Another Return
+          </button>
+          <Link
+            href="/returns"
+            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-sm transition-colors shadow-sm"
+          >
+            View Sales Returns Register
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const todayYmd = getTodayDateString();
+  const isCurrentlySyncing = liveSyncStatus.state === "syncing";
+
+  return (
+    <div className="max-w-6xl mx-auto space-y-5 pb-16">
+      {/* Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/returns"
+            className="p-2 bg-white border border-slate-200 hover:bg-slate-100 rounded-xl text-slate-600 transition-colors shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+                {editingReturn
+                  ? `Edit Sales Return #${editingReturn.return_number}`
+                  : "Record New Sales Return"}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                <RotateCcw className="w-3 h-3" /> Credit Note #{previewReturnNumber}
+              </span>
+            </div>
+            <p className="text-slate-500 text-xs sm:text-sm">
+              Restore returned inventory stock, record return labour/transport charges, and credit customer ledger balance.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          {isCurrentlySyncing ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+              <RefreshCw className="w-3 h-3 animate-spin" /> Syncing to Supabase...
+            </span>
+          ) : liveSyncStatus.state === "error" ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+              <AlertTriangle className="w-3.5 h-3.5" /> Sync Issue
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+              <Cloud className="w-3.5 h-3.5" /> Supabase Synced
+            </span>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-700 text-sm font-semibold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button type="button" onClick={() => setError(null)} className="p-1 hover:bg-red-100 rounded-lg">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* SECTION 1: SELECT PRODUCT CATEGORY (FIRST — identical to Sales Bill) */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <label className="text-xs font-bold text-slate-600 uppercase tracking-wider">
+              1. Select Return Product Category *
             </label>
-            <div className="flex overflow-x-auto md:flex-wrap items-center gap-2 pb-1 whitespace-nowrap">
-              {BILL_CATEGORIES.map((c) => {
-                const Icon = CATEGORY_ICONS[c.id] || Layers;
-                const isActive = category === c.id;
-                return (
+            <span className="text-[11px] text-slate-400">
+              Each category keeps its own independent items &amp; totals
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {BILL_CATEGORIES.map((cat) => {
+              const isSelected = category === cat.id;
+              const catEnteredTotal = getCategoryEnteredTotal(cat.id);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setCategory(cat.id);
+                    setActiveSuggestionIdx(null);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold border transition-all cursor-pointer ${
+                    isSelected
+                      ? "bg-blue-600 text-white border-blue-600 shadow-sm ring-2 ring-blue-100"
+                      : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-white hover:border-slate-300"
+                  }`}
+                >
+                  {getCategoryIcon(cat.id)}
+                  <span>{cat.label}</span>
+                  {catEnteredTotal > 0 && (
+                    <span
+                      className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                        isSelected
+                          ? "bg-white/20 text-white"
+                          : "bg-emerald-100 text-emerald-700 border border-emerald-200"
+                      }`}
+                    >
+                      {formatCurrency(catEnteredTotal)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* SECTION 2: COMPACT 12-COLUMN RETURN HEADER CARD (Date | Customer / Party | Link Original Bill) */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Column 1: Return Date (lg:col-span-2) */}
+            <div className="lg:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5 whitespace-nowrap">
+                Return Date <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="date"
+                value={returnDate}
+                max={todayYmd}
+                onChange={(e) => {
+                  setReturnDate(e.target.value);
+                  setError(null);
+                }}
+                required
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-slate-900 font-semibold text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+              />
+              <p className="text-[11px] text-slate-400 mt-1 truncate">
+                Default today ({todayYmd})
+              </p>
+            </div>
+
+            {/* Column 2: Customer / Party Name (lg:col-span-6) */}
+            <div className="lg:col-span-6" ref={dropdownRef}>
+              <div className="flex items-center justify-between gap-2 whitespace-nowrap mb-1.5">
+                <label className="text-xs font-bold text-slate-700 truncate">
+                  Customer / Party Name <span className="text-red-500">*</span>
+                </label>
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    key={c.id}
-                    onClick={() => handleSwitchCategory(c.id)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-all ${
-                      isActive
-                        ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                        : "bg-white text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                    onClick={handleSelectUnknownCustomer}
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${
+                      selectedCustomer?.is_unidentified
+                        ? "bg-amber-500 text-white border-amber-500"
+                        : "bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200"
                     }`}
                   >
-                    <Icon
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? "text-white" : "text-slate-500"
-                      }`}
-                    />
-                    <span>{c.label}</span>
+                    ⚡ Retail (UNKNOWN)
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => setShowAddCustomerModal(true)}
+                    className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer shrink-0"
+                  >
+                    <UserPlus className="w-3 h-3" /> New Party
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={customerSearch}
+                  onFocus={() => setIsDropdownOpen(true)}
+                  onChange={(e) => {
+                    setCustomerSearch(e.target.value);
+                    setIsDropdownOpen(true);
+                    if (selectedCustomer && e.target.value !== selectedCustomer.name) {
+                      setSelectedCustomerId("");
+                    }
+                  }}
+                  placeholder="e.g. Sahu, Shree, Saroj, Ramesh, Gupta..."
+                  className={`w-full h-10 pl-9 pr-9 rounded-xl border text-sm font-medium outline-none transition-all ${
+                    selectedCustomer
+                      ? "bg-emerald-50/40 border-emerald-400 text-slate-900 font-semibold focus:ring-2 focus:ring-emerald-200"
+                      : "bg-white border-slate-200 text-slate-900 focus:ring-2 focus:ring-blue-500"
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsDropdownOpen((o) => !o)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+
+                {isDropdownOpen && (
+                  <div className="absolute z-40 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl max-h-64 overflow-y-auto divide-y divide-slate-100">
+                    {filteredCustomers.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        No party matched &ldquo;{customerSearch}&rdquo;.{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewCustomerName(customerSearch);
+                            setShowAddCustomerModal(true);
+                            setIsDropdownOpen(false);
+                          }}
+                          className="text-blue-600 font-bold underline ml-1"
+                        >
+                          + Create &ldquo;{customerSearch}&rdquo;
+                        </button>
+                      </div>
+                    ) : (
+                      filteredCustomers.map((c) => {
+                        const active = c.id === selectedCustomerId;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => handleSelectCustomer(c)}
+                            className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                              active ? "bg-blue-50" : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                                {c.name}
+                                {c.is_unidentified && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                                    RETAIL
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {c.code ? `${c.code} • ` : ""}
+                                {c.phone || "No Phone"}
+                                {c.address ? ` • ${c.address}` : ""}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div
+                                className={`font-bold text-xs ${
+                                  c.current_balance > 0
+                                    ? "text-rose-600"
+                                    : c.current_balance < 0
+                                      ? "text-emerald-600"
+                                      : "text-slate-500"
+                                }`}
+                              >
+                                {c.current_balance >= 0 ? "Due " : "Adv "}
+                                {formatCurrency(Math.abs(c.current_balance))}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {selectedCustomer && (
+                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-slate-500">
+                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>
+                    Current Ledger:{" "}
+                    <strong
+                      className={
+                        selectedCustomer.current_balance > 0
+                          ? "text-rose-600"
+                          : "text-emerald-700"
+                      }
+                    >
+                      {formatCurrency(Math.abs(selectedCustomer.current_balance))}{" "}
+                      {selectedCustomer.current_balance >= 0 ? "Receivable Due" : "Advance"}
+                    </strong>
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Column 3: Optional Original Bill Link (lg:col-span-4) */}
+            <div className="lg:col-span-4">
+              <div className="flex items-center justify-between gap-2 whitespace-nowrap mb-1.5">
+                <label className="text-xs font-bold text-slate-700 truncate">
+                  Link Sold Invoice (Optional)
+                </label>
+                {linkedBill && (
+                  <button
+                    type="button"
+                    onClick={() => setShowBillItemsPanel((v) => !v)}
+                    className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors cursor-pointer shrink-0"
+                  >
+                    {showBillItemsPanel ? "Hide Items" : "Pick Bill Items"}
+                  </button>
+                )}
+              </div>
+              <select
+                value={selectedBillId}
+                onChange={(e) => {
+                  const bId = e.target.value;
+                  setSelectedBillId(bId);
+                  if (bId) {
+                    const b = bills.find((item) => item.id === bId);
+                    if (b) {
+                      if (!selectedCustomerId) {
+                        const c = customers.find((cust) => cust.id === b.customer_id);
+                        if (c) handleSelectCustomer(c);
+                      }
+                      setShowBillItemsPanel(true);
+                    }
+                  } else {
+                    setShowBillItemsPanel(false);
+                  }
+                }}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-slate-800 text-xs sm:text-sm font-medium outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">-- Direct Return (No Bill Link) --</option>
+                {customerBills.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    #{b.bill_number} • {formatDate(b.bill_date)} •{" "}
+                    {formatCurrency(b.total_amount)} ({getCategoryConfig(b.bill_category).prefix})
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Step 3: Dense Multi-Item Return Table (Same Structure as Sales Bill) */}
-          <div className="bg-white rounded-2xl border border-blue-200 shadow-2xs overflow-hidden">
-            <div className="px-4 py-3 bg-blue-50/60 border-b border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-blue-950 uppercase tracking-wider">
-                    {getCategoryConfig(category).label} — Returned Items Entry
-                  </span>
-                  <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-full">
-                    {lineItems.length} {lineItems.length === 1 ? "Item" : "Items"}
+          {/* Linked Bill Picker Bar inside Section 2 */}
+          {linkedBill && (
+            <div className="mt-3 pt-3 border-t border-slate-100">
+              <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-blue-900">
+                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>
+                    Linked Invoice: <strong>#{linkedBill.bill_number}</strong> (
+                    {formatDate(linkedBill.bill_date)}) — Total{" "}
+                    <strong>{formatCurrency(linkedBill.total_amount)}</strong>
                   </span>
                 </div>
-                <p className="text-[11px] text-blue-700/80 mt-0.5">
-                  Qty × Rate = Line Credit · Add multiple returned items just like a sales bill
-                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleLoadAllBillItems(linkedBill)}
+                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    + Pull All Sold Items
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBillId("");
+                      setShowBillItemsPanel(false);
+                    }}
+                    className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg font-semibold cursor-pointer"
+                  >
+                    Unlink
+                  </button>
+                </div>
               </div>
-              <span className="text-[11px] text-blue-700 font-medium hidden sm:inline">
-                Qty × Rate = Return Credit
-              </span>
+
+              {showBillItemsPanel && linkedBill.items && linkedBill.items.length > 0 && (
+                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {linkedBill.items
+                    .filter((it) => it.unit !== "SERVICE")
+                    .map((soldIt, i) => (
+                      <div
+                        key={soldIt.id || i}
+                        className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800 truncate">{soldIt.item_name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {soldIt.quantity} {soldIt.unit} × ₹{soldIt.unit_price} ={" "}
+                            <span className="font-semibold text-slate-700">
+                              {formatCurrency(soldIt.total_amount)}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddBillItemToReturn(soldIt)}
+                          className="shrink-0 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[11px] cursor-pointer"
+                        >
+                          + Return
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* SECTION 3: CATEGORY-SPECIFIC ITEM ENTRY (Isolated State Per Category) */}
+        {category === "cement" && (
+          <div className="bg-white border border-emerald-200 rounded-2xl shadow-sm overflow-hidden">
+            {/* Emerald Card Header */}
+            <div className="px-4 sm:px-5 py-3 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                  Cement Return Specifications (Manual Entry)
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                  {cementItems.length} {cementItems.length === 1 ? "Brand" : "Brands"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-[11px] font-extrabold text-slate-800 font-mono">
+                  RETURN NO: {previewReturnNumber}
+                </span>
+                {(userRole === "admin" || userRole === "owner") && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCementManagerModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" /> Manage Brands
+                  </button>
+                )}
+              </div>
             </div>
 
-            <datalist id="return-hardware-catalog">
-              {returnProductSuggestions.map((h) => (
-                <option key={h.name} value={h.name}>
-                  {h.unit} • ₹{h.rate}
-                </option>
-              ))}
-            </datalist>
+            {/* Live Godown Stock Check Strip */}
+            {cementStockSummaryByBrand.length > 0 && (
+              <div className="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  <PackageCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Godown Stock Check (After Return Restore)</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {cementStockSummaryByBrand.map((row) => (
+                    <div key={row.key} className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                          row.available <= 0
+                            ? "bg-rose-50 text-rose-700 border-rose-200"
+                            : "bg-slate-100 text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        Avail {row.brand}: {row.available} Bags
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                        + {row.returning} Return → After Return: {row.afterReturn} Bags
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-            {!isMobile ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[720px]">
-                  <thead className="bg-slate-50 text-slate-600 font-bold text-[11px] border-b border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-3 w-10 text-center">#</th>
-                      <th className="py-2.5 px-3">
-                        {category === "cement"
-                          ? "Cement Brand *"
-                          : category === "rod"
-                          ? "Rod Size / Item *"
-                          : "Product Name / Description *"}
-                      </th>
-                      <th className="py-2.5 px-3 w-36">Brand</th>
-                      <th className="py-2.5 px-3 w-28 text-center">Return Qty *</th>
-                      <th className="py-2.5 px-3 w-24">Unit</th>
-                      <th className="py-2.5 px-3 w-32 text-right">Unit Rate (₹) *</th>
-                      <th className="py-2.5 px-3 w-36 text-right">Item Credit (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {lineItems.map((row, idx) => (
-                      <tr key={row.id} className="hover:bg-blue-50/20">
-                        <td className="py-2 px-3 text-center font-bold text-slate-500">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2 px-2">
-                          {row.item_category === "cement" ? (
-                            <select
-                              value={row.brand}
-                              onChange={(e) => handleLineChange(idx, "brand", e.target.value)}
-                              aria-label={`Cement brand for item ${idx + 1}`}
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-bold text-slate-900"
-                            >
-                              {cementBrands
-                                .filter((b) => b.isActive || b.name === row.brand)
-                                .map((b) => (
-                                  <option key={b.id} value={b.name}>
-                                    {b.name} Cement
-                                  </option>
-                                ))}
-                              {row.name && !cementBrands.some((b) => b.name === row.brand) && (
-                                <option value={row.brand}>{row.name}</option>
-                              )}
-                            </select>
-                          ) : (
-                            <input
-                              type="text"
-                              required
-                              list="return-hardware-catalog"
-                              placeholder={
-                                row.item_category === "rod"
-                                  ? "e.g. TMT Steel Rod 10mm"
-                                  : "e.g. Switch / PVC Pipe / Paint"
-                              }
-                              value={row.name}
-                              onBlur={() => {
-                                if (
-                                  row.item_category !== "cement" &&
-                                  row.item_category !== "rod" &&
-                                  String(row.name || "").trim().length >= 2
-                                ) {
-                                  upsertSavedProduct({
-                                    name: row.name,
-                                    category: row.item_category,
-                                    brand: row.brand,
-                                    unit: row.unit,
-                                    rate: parseFloat(row.rate) || 0,
-                                  });
-                                  setSavedProductRev((r) => r + 1);
-                                }
-                              }}
-                              onChange={(e) => handleLineChange(idx, "name", e.target.value)}
-                              aria-label={`Product name for item ${idx + 1}`}
-                              className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-semibold text-slate-900"
-                            />
+            {/* Desktop Cement Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-2.5 px-4 w-10">#</th>
+                    <th className="py-2.5 px-3">Cement Brand *</th>
+                    <th className="py-2.5 px-3 w-44">Return Qty (Bags) *</th>
+                    <th className="py-2.5 px-3 w-44">Unit Rate / Bag (₹) *</th>
+                    <th className="py-2.5 px-4 text-right w-40">Item Credit (₹)</th>
+                    <th className="py-2.5 px-2 w-10"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {cementItems.map((item, idx) => {
+                    const stats = cementStockLookup[(item.brand || "").trim().toUpperCase()];
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/50">
+                        <td className="py-2.5 px-4 font-bold text-slate-400 text-xs">{idx + 1}</td>
+                        <td className="py-2.5 px-3">
+                          <select
+                            value={item.brand}
+                            onChange={(e) => handleCementItemChange(idx, "brand", e.target.value)}
+                            className="w-full max-w-xs h-9 px-3 rounded-lg border border-slate-200 bg-white font-bold text-slate-900 text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                          >
+                            {cementBrands
+                              .filter((b) => b.isActive)
+                              .map((b) => (
+                                <option key={b.id} value={b.name}>
+                                  {b.name}
+                                </option>
+                              ))}
+                            {!cementBrands.some((b) => b.name === item.brand) && (
+                              <option value={item.brand}>{item.brand}</option>
+                            )}
+                          </select>
+                          {stats && (
+                            <div className="mt-1 text-[11px] font-semibold text-slate-500 flex items-center gap-2">
+                              <span>Avail: {stats.available} Bags</span>
+                              <span>•</span>
+                              <span className="text-emerald-700 font-bold">
+                                After Return: {stats.afterReturn} Bags
+                              </span>
+                            </div>
                           )}
                         </td>
-                        <td className="py-2 px-2">
-                          <input
-                            type="text"
-                            placeholder="Brand"
-                            value={row.brand}
-                            onChange={(e) => handleLineChange(idx, "brand", e.target.value)}
-                            aria-label={`Brand for item ${idx + 1}`}
-                            className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-slate-800"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
+                        <td className="py-2.5 px-3">
                           <input
                             type="number"
                             step="any"
-                            min="0.001"
-                            required
-                            placeholder="Qty"
-                            value={row.qty}
-                            onChange={(e) => handleLineChange(idx, "qty", e.target.value)}
-                            aria-label={`Return qty for item ${idx + 1}`}
-                            className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900"
+                            min="0"
+                            placeholder="e.g. 10"
+                            value={item.bags}
+                            onChange={(e) => handleCementItemChange(idx, "bags", e.target.value)}
+                            className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
                           />
                         </td>
-                        <td className="py-2 px-2">
-                          <input
-                            type="text"
-                            placeholder="Unit"
-                            value={row.unit}
-                            onChange={(e) => handleLineChange(idx, "unit", e.target.value)}
-                            aria-label={`Unit for item ${idx + 1}`}
-                            className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white font-mono text-slate-700"
-                          />
-                        </td>
-                        <td className="py-2 px-2">
+                        <td className="py-2.5 px-3">
                           <div className="relative">
-                            <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs pointer-events-none">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">
                               ₹
                             </span>
                             <input
                               type="number"
                               step="any"
                               min="0"
-                              required
-                              placeholder="Rate"
-                              value={row.rate}
-                              onChange={(e) => handleLineChange(idx, "rate", e.target.value)}
+                              placeholder="0.00"
+                              value={item.rate}
+                              onChange={(e) => handleCementItemChange(idx, "rate", e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter") {
                                   e.preventDefault();
-                                  handleAddRow();
+                                  handleAddCementItem();
                                 }
                               }}
-                              aria-label={`Rate for item ${idx + 1}`}
-                              className="w-full pl-5 pr-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-right font-bold text-slate-900"
+                              className="w-full h-9 pl-7 pr-3 rounded-lg border border-slate-200 bg-white text-right font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-500"
                             />
                           </div>
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-black text-blue-950">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span>{formatCurrency(row.amount, false)}</span>
-                            {lineItems.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveRow(idx)}
-                                className="p-1 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md"
-                                title="Remove return item"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
+                        <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 tabular-nums">
+                          {item.amount.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCementItem(idx)}
+                            title="Remove row"
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="p-3 space-y-2.5">
-                {lineItems.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3 space-y-2"
-                  >
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cement Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {cementItems.map((item, idx) => {
+                const stats = cementStockLookup[(item.brand || "").trim().toUpperCase()];
+                return (
+                  <div key={item.id} className="p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-blue-800 bg-blue-100 px-2 py-0.5 rounded-full">
-                        Returned Item #{idx + 1}
-                      </span>
-                      {lineItems.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveRow(idx)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
-                      )}
+                      <span className="text-xs font-bold text-slate-500">Cement Brand #{idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCementItem(idx)}
+                        className="p-1 text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
-                    <input
-                      type="text"
-                      required
-                      list="return-hardware-catalog"
-                      placeholder="Product Name *"
-                      value={row.name}
-                      onBlur={() => {
-                        if (
-                          row.item_category !== "cement" &&
-                          row.item_category !== "rod" &&
-                          String(row.name || "").trim().length >= 2
-                        ) {
-                          upsertSavedProduct({
-                            name: row.name,
-                            category: row.item_category,
-                            brand: row.brand,
-                            unit: row.unit,
-                            rate: parseFloat(row.rate) || 0,
-                          });
-                          setSavedProductRev((r) => r + 1);
-                        }
-                      }}
-                      onChange={(e) => handleLineChange(idx, "name", e.target.value)}
-                      className="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-200 bg-white font-semibold"
-                    />
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="number"
-                        step="any"
-                        min="0.001"
-                        required
-                        placeholder="Qty *"
-                        value={row.qty}
-                        onChange={(e) => handleLineChange(idx, "qty", e.target.value)}
-                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-center font-bold"
-                      />
-                      <input
-                        type="number"
-                        step="any"
-                        min="0"
-                        required
-                        placeholder="Rate ₹ *"
-                        value={row.rate}
-                        onChange={(e) => handleLineChange(idx, "rate", e.target.value)}
-                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 bg-white text-right font-bold"
-                      />
-                      <div className="px-2 py-1.5 text-xs rounded-lg border border-blue-200 bg-white text-right font-mono font-black text-blue-950 truncate">
-                        {formatCurrency(row.amount, false)}
+                    <select
+                      value={item.brand}
+                      onChange={(e) => handleCementItemChange(idx, "brand", e.target.value)}
+                      className="w-full h-10 px-3 rounded-lg border border-slate-200 font-bold text-slate-900 text-sm"
+                    >
+                      {cementBrands
+                        .filter((b) => b.isActive)
+                        .map((b) => (
+                          <option key={b.id} value={b.name}>
+                            {b.name}
+                          </option>
+                        ))}
+                      {!cementBrands.some((b) => b.name === item.brand) && (
+                        <option value={item.brand}>{item.brand}</option>
+                      )}
+                    </select>
+                    {stats && (
+                      <div className="text-xs text-slate-500 flex justify-between">
+                        <span>Avail: {stats.available} Bags</span>
+                        <span className="text-emerald-700 font-bold">
+                          After Return: {stats.afterReturn} Bags
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500">Bags *</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={item.bags}
+                          onChange={(e) => handleCementItemChange(idx, "bags", e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 font-bold text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-500">Rate / Bag (₹)</label>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate"
+                          value={item.rate}
+                          onChange={(e) => handleCementItemChange(idx, "rate", e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 font-bold text-sm text-right"
+                        />
                       </div>
                     </div>
+                    <div className="flex justify-between text-xs font-bold text-slate-700 pt-1">
+                      <span>Item Credit:</span>
+                      <span className="text-emerald-700">{formatCurrency(item.amount)}</span>
+                    </div>
                   </div>
-                ))}
-              </div>
-            )}
+                );
+              })}
+            </div>
 
-            <div className="px-3 py-2.5 bg-blue-50/40 border-t border-blue-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            {/* Footer */}
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={handleAddRow}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors self-start"
+                onClick={handleAddCementItem}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>Add Another Returned Item</span>
+                <Plus className="w-4 h-4" /> Add Another Brand
               </button>
-
-              <div className="text-right text-xs text-blue-950 font-semibold bg-white px-3 py-1.5 rounded-lg border border-blue-200 flex items-center justify-between sm:justify-end gap-3">
-                <span>
-                  Returned Lines: <strong className="font-black text-blue-900">{lineItems.length}</strong>
-                </span>
-                <span className="text-blue-300">|</span>
-                <span>
-                  Goods Credit: <strong className="font-black text-blue-900">{formatCurrency(goodsSubtotal)}</strong>
-                </span>
+              <div className="px-3.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs sm:text-sm font-bold text-slate-800">
+                Total: <span className="text-emerald-700">{totalCementBags} Bags</span>
+                <span className="mx-2 text-slate-300">|</span>
+                Subtotal: <span className="text-emerald-700">{formatCurrency(cementTotal)}</span>
               </div>
             </div>
           </div>
+        )}
 
-          {/* Step 4: Labour, Transport, Reason & Return Summary Card (Same Split Layout as Sales Bill) */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
-            <div className="flex items-center gap-2 border-b border-slate-200 pb-2.5">
-              <Truck className="w-4 h-4 text-blue-600" />
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                Return Labour, Transport &amp; Credit Note Summary
-              </h2>
+        {category === "rod" && (
+          <div className="bg-white border border-amber-200 rounded-2xl shadow-sm overflow-hidden">
+            {/* Amber Header */}
+            <div className="px-4 sm:px-5 py-3 bg-amber-50/70 border-b border-amber-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                  Rod / Steel Return Specifications (Manual Entry)
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                  {rodItems.length} {rodItems.length === 1 ? "Size" : "Sizes"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-extrabold text-slate-800 font-mono">
+                  RETURN NO: {previewReturnNumber}
+                </span>
+                {(userRole === "admin" || userRole === "owner") && (
+                  <button
+                    type="button"
+                    onClick={() => setShowRodManagerModal(true)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold rounded-lg transition-colors cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" /> Manage Sizes
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* LEFT SIDE: Labour + Transport + Reason */}
-              <div className="lg:col-span-7 space-y-3">
-                <div className="space-y-2">
-                  {labourChargeRows.map((row) => (
-                    <div
-                      key={row.key}
-                      className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center bg-slate-50/70 p-2 rounded-lg border border-slate-200/80 text-xs"
+            {/* Desktop Rod Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-2.5 px-4 w-10">#</th>
+                    <th className="py-2.5 px-3">Rod Diameter / Size *</th>
+                    <th className="py-2.5 px-3">Brand</th>
+                    <th className="py-2.5 px-3 w-24">Unit</th>
+                    <th className="py-2.5 px-3 w-36">Return Qty *</th>
+                    <th className="py-2.5 px-3 w-40">Rate / Unit (₹) *</th>
+                    <th className="py-2.5 px-4 text-right w-36">Item Credit (₹)</th>
+                    <th className="py-2.5 px-2 w-10"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {rodItems.map((item, idx) => (
+                    <tr key={item.id} className="hover:bg-slate-50/50">
+                      <td className="py-2.5 px-4 font-bold text-slate-400 text-xs">{idx + 1}</td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={item.size}
+                          onChange={(e) => handleRodItemChange(idx, "size", e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white font-bold text-slate-900 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                          {rodSizes
+                            .filter((r) => r.isActive)
+                            .map((r) => (
+                              <option key={r.id} value={r.size}>
+                                {r.size}
+                              </option>
+                            ))}
+                          {!rodSizes.some((r) => r.size === item.size) && (
+                            <option value={item.size}>{item.size}</option>
+                          )}
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="text"
+                          placeholder="e.g. MSP, Jindal"
+                          value={item.brand}
+                          onChange={(e) => handleRodItemChange(idx, "brand", e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-slate-800 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={item.unit}
+                          onChange={(e) => handleRodItemChange(idx, "unit", e.target.value)}
+                          className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white font-bold text-slate-800 text-xs outline-none focus:ring-2 focus:ring-amber-500"
+                        >
+                          <option value="KG">KG</option>
+                          <option value="PCS">PCS</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder={item.unit === "PCS" ? "e.g. 12" : "e.g. 150"}
+                          value={item.kg}
+                          onChange={(e) => handleRodItemChange(idx, "kg", e.target.value)}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-center font-bold text-slate-900 outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="relative">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">
+                            ₹
+                          </span>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0"
+                            placeholder="0.00"
+                            value={item.rate}
+                            onChange={(e) => handleRodItemChange(idx, "rate", e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddRodItem();
+                              }
+                            }}
+                            className="w-full h-9 pl-7 pr-3 rounded-lg border border-slate-200 bg-white text-right font-bold text-slate-900 outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 tabular-nums">
+                        {item.amount.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-2 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRodItem(idx)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Rod Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {rodItems.map((item, idx) => (
+                <div key={item.id} className="p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-500">Rod Line #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRodItem(idx)}
+                      className="p-1 text-slate-400 hover:text-red-600"
                     >
-                      <span className="font-semibold text-slate-700">{row.label}</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        placeholder="Qty"
-                        value={row.qty}
-                        onChange={(e) => row.setQty(e.target.value)}
-                        className="h-8 px-2 rounded border border-slate-200 bg-white text-center font-bold"
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        placeholder="Rate ₹"
-                        value={row.rate}
-                        onChange={(e) => row.setRate(e.target.value)}
-                        className="h-8 px-2 rounded border border-slate-200 bg-white text-right font-bold"
-                      />
-                      <div className="h-8 px-2 rounded border border-slate-200 bg-white flex items-center justify-end font-mono font-bold text-slate-900">
-                        {formatCurrency(row.total)}
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <select
+                      value={item.size}
+                      onChange={(e) => handleRodItemChange(idx, "size", e.target.value)}
+                      className="h-9 px-3 rounded-lg border border-slate-200 font-bold text-sm"
+                    >
+                      {rodSizes
+                        .filter((r) => r.isActive)
+                        .map((r) => (
+                          <option key={r.id} value={r.size}>
+                            {r.size}
+                          </option>
+                        ))}
+                    </select>
+                    <input
+                      type="text"
+                      placeholder="Brand (optional)"
+                      value={item.brand}
+                      onChange={(e) => handleRodItemChange(idx, "brand", e.target.value)}
+                      className="h-9 px-3 rounded-lg border border-slate-200 text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <select
+                      value={item.unit}
+                      onChange={(e) => handleRodItemChange(idx, "unit", e.target.value)}
+                      className="h-9 px-2 rounded-lg border border-slate-200 font-bold text-xs"
+                    >
+                      <option value="KG">KG</option>
+                      <option value="PCS">PCS</option>
+                    </select>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Qty"
+                      value={item.kg}
+                      onChange={(e) => handleRodItemChange(idx, "kg", e.target.value)}
+                      className="h-9 px-2.5 rounded-lg border border-slate-200 font-bold text-sm text-center"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Rate ₹"
+                      value={item.rate}
+                      onChange={(e) => handleRodItemChange(idx, "rate", e.target.value)}
+                      className="h-9 px-2.5 rounded-lg border border-slate-200 font-bold text-sm text-right"
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs font-bold text-slate-700 pt-1">
+                    <span>Item Credit:</span>
+                    <span className="text-amber-700">{formatCurrency(item.amount)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleAddRodItem}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Add Another Rod Size
+              </button>
+              <div className="px-3.5 py-1.5 rounded-xl bg-white border border-amber-200 text-xs sm:text-sm font-bold text-slate-800">
+                {totalRodKg > 0 && <span className="mr-2">{totalRodKg.toFixed(2)} KG</span>}
+                {totalRodPcs > 0 && <span className="mr-2">{totalRodPcs} PCS</span>}
+                <span className="mx-1 text-slate-300">|</span>
+                Subtotal: <span className="text-amber-700">{formatCurrency(rodTotal)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {category !== "cement" && category !== "rod" && (
+          <div className="bg-white border border-blue-200 rounded-2xl shadow-sm overflow-hidden">
+            {/* Blue Header */}
+            <div className="px-4 sm:px-5 py-3 bg-blue-50/70 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 uppercase tracking-wide">
+                  {catConfig.label} — Returned Items Entry
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] font-bold">
+                  {activeDailyItems.length} {activeDailyItems.length === 1 ? "Item" : "Items"}
+                </span>
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-blue-700 font-semibold">
+                  <Bookmark className="w-3 h-3" /> Auto-saves product names for reuse
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-white border border-blue-200 text-[11px] font-extrabold text-slate-800 font-mono">
+                RETURN NO: {previewReturnNumber}
+              </span>
+            </div>
+
+            {/* Quick Size / Fraction Symbol Bar */}
+            <div className="px-4 sm:px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mr-1">
+                Quick Size / Symbol:
+              </span>
+              {QUICK_SIZE_TOKENS.map((tok) => (
+                <button
+                  key={tok}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const targetIdx = activeSuggestionIdx !== null ? activeSuggestionIdx : 0;
+                    handleInsertQuickToken(targetIdx, tok);
+                  }}
+                  className="px-2 py-0.5 rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-slate-700 hover:text-blue-700 text-xs font-bold shadow-2xs transition-colors cursor-pointer"
+                >
+                  {tok}
+                </button>
+              ))}
+            </div>
+
+            {/* Desktop Grid Table */}
+            <div className="hidden md:block">
+              <div className="grid grid-cols-12 gap-2 px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                <div className="col-span-1">#</div>
+                <div className="col-span-4">Item Description *</div>
+                <div className="col-span-2">Brand</div>
+                <div className="col-span-1">Unit</div>
+                <div className="col-span-1 text-center">Qty *</div>
+                <div className="col-span-1 text-right">Rate (₹)</div>
+                <div className="col-span-2 text-right pr-8">Item Credit (₹)</div>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {activeDailyItems.map((item, idx) => {
+                  const filtered = getFilteredSuggestions(item.item_name);
+                  const showSug = activeSuggestionIdx === idx && filtered.length > 0;
+                  const refKey = `${category}-${item.id}`;
+                  return (
+                    <div
+                      key={item.id}
+                      className="grid grid-cols-12 gap-2 px-4 py-2.5 items-center hover:bg-slate-50/40 relative"
+                    >
+                      <div className="col-span-1 text-xs font-bold text-slate-400">{idx + 1}</div>
+                      <div className="col-span-4 relative">
+                        <input
+                          ref={(el) => {
+                            dailyItemInputRefs.current[refKey] = el;
+                          }}
+                          type="text"
+                          placeholder={`Search or type ${catConfig.label} item...`}
+                          value={item.item_name}
+                          onFocus={() => {
+                            setActiveSuggestionIdx(idx);
+                            setHighlightedSuggestionIdx(0);
+                          }}
+                          onBlur={() => {
+                            setTimeout(() => {
+                              setActiveSuggestionIdx((curr) => (curr === idx ? null : curr));
+                            }, 160);
+                            handleAutoSaveProductOnBlur(item);
+                          }}
+                          onChange={(e) => {
+                            handleDailyItemChange(idx, "item_name", e.target.value);
+                            setActiveSuggestionIdx(idx);
+                            setHighlightedSuggestionIdx(0);
+                          }}
+                          onKeyDown={(e) => {
+                            if (!showSug) return;
+                            if (e.key === "ArrowDown") {
+                              e.preventDefault();
+                              setHighlightedSuggestionIdx((p) => (p + 1) % filtered.length);
+                            } else if (e.key === "ArrowUp") {
+                              e.preventDefault();
+                              setHighlightedSuggestionIdx(
+                                (p) => (p - 1 + filtered.length) % filtered.length
+                              );
+                            } else if (e.key === "Enter") {
+                              const picked = filtered[highlightedSuggestionIdx];
+                              if (picked) {
+                                e.preventDefault();
+                                handleSelectDailySuggestion(idx, picked);
+                              }
+                            } else if (e.key === "Escape") {
+                              setActiveSuggestionIdx(null);
+                            }
+                          }}
+                          className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+
+                        {showSug && (
+                          <div className="absolute z-40 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto divide-y divide-slate-100">
+                            {filtered.map((s, sIdx) => (
+                              <div
+                                key={`${s.name}-${sIdx}`}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSelectDailySuggestion(idx, s);
+                                }}
+                                className={`px-3 py-2 flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                                  sIdx === highlightedSuggestionIdx
+                                    ? "bg-blue-50"
+                                    : "hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="min-w-0 flex items-center gap-1.5">
+                                  <span className="font-bold text-slate-800 truncate">
+                                    {s.name}
+                                  </span>
+                                  {s.brand && (
+                                    <span className="text-[10px] text-slate-500">({s.brand})</span>
+                                  )}
+                                  {s.source === "saved" && (
+                                    <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[9px] font-bold">
+                                      Saved
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="text-[11px] font-semibold text-slate-600">
+                                    {s.rate > 0 ? `₹${s.rate}` : ""} {s.unit}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => handleDeleteSavedSuggestion(e, s)}
+                                    title="Remove saved suggestion"
+                                    className="p-0.5 text-slate-400 hover:text-rose-600 rounded"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-2">
+                        <input
+                          type="text"
+                          placeholder="Brand"
+                          value={item.brand}
+                          onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
+                          onBlur={() => handleAutoSaveProductOnBlur(item)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs sm:text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <select
+                          value={item.unit}
+                          onChange={(e) => handleDailyItemChange(idx, "unit", e.target.value)}
+                          className="w-full h-9 px-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          {COMMON_ITEM_UNITS.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                          {!COMMON_ITEM_UNITS.includes(item.unit) && item.unit && (
+                            <option value={item.unit}>{item.unit}</option>
+                          )}
+                        </select>
+                      </div>
+
+                      <div className="col-span-1">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="0"
+                          value={item.qty}
+                          onChange={(e) => handleDailyItemChange(idx, "qty", e.target.value)}
+                          className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white text-center font-bold text-sm text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div className="col-span-1">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="0.00"
+                          value={item.rate}
+                          onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
+                          onBlur={() => handleAutoSaveProductOnBlur(item)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleAddDailyItem();
+                            }
+                          }}
+                          className="w-full h-9 px-2 rounded-lg border border-slate-200 bg-white text-right font-bold text-sm text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+
+                      <div className="col-span-2 flex items-center justify-end gap-2">
+                        <span className="font-extrabold text-slate-900 tabular-nums text-sm">
+                          {item.amount.toFixed(2)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDailyItem(idx)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Mobile Item Cards */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {activeDailyItems.map((item, idx) => (
+                <div key={item.id} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-500">Item #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDailyItem(idx)}
+                      className="p-1 text-slate-400 hover:text-red-600"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Item description *"
+                    value={item.item_name}
+                    onChange={(e) => handleDailyItemChange(idx, "item_name", e.target.value)}
+                    onBlur={() => handleAutoSaveProductOnBlur(item)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 font-semibold text-sm"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Brand"
+                      value={item.brand}
+                      onChange={(e) => handleDailyItemChange(idx, "brand", e.target.value)}
+                      className="h-9 px-3 rounded-lg border border-slate-200 text-xs"
+                    />
+                    <select
+                      value={item.unit}
+                      onChange={(e) => handleDailyItemChange(idx, "unit", e.target.value)}
+                      className="h-9 px-2 rounded-lg border border-slate-200 font-bold text-xs"
+                    >
+                      {COMMON_ITEM_UNITS.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Qty"
+                      value={item.qty}
+                      onChange={(e) => handleDailyItemChange(idx, "qty", e.target.value)}
+                      className="h-9 px-3 rounded-lg border border-slate-200 font-bold text-sm text-center"
+                    />
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      placeholder="Rate ₹"
+                      value={item.rate}
+                      onChange={(e) => handleDailyItemChange(idx, "rate", e.target.value)}
+                      className="h-9 px-3 rounded-lg border border-slate-200 font-bold text-sm text-right"
+                    />
+                  </div>
+                  <div className="flex justify-between text-xs font-bold text-slate-700 pt-1">
+                    <span>Item Credit:</span>
+                    <span className="text-blue-700">{formatCurrency(item.amount)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="px-4 sm:px-5 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={handleAddDailyItem}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Add Another Item
+              </button>
+              <div className="px-3.5 py-1.5 rounded-xl bg-white border border-blue-200 text-xs sm:text-sm font-bold text-slate-800">
+                Returned Lines: <span className="text-blue-700">{activeDailyItems.length}</span>
+                <span className="mx-2 text-slate-300">|</span>
+                Subtotal: <span className="text-blue-700">{formatCurrency(currentDailySubtotal)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 4: LABOUR, STAFF & TRANSPORT + CREDIT NOTE SUMMARY */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Left (7 cols): 5-Row Aligned Labour, Staff & Stock, and Transport Table + Return Reason */}
+            <div className="lg:col-span-7 space-y-4">
+              <div>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2.5">
+                  Return Labour, Staff &amp; Transport Charges (Optional)
+                </h3>
+
+                {/* Desktop 5-Row Charge Grid */}
+                <div className="hidden sm:block border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500">
+                    <div className="col-span-4">Charge Type</div>
+                    <div className="col-span-3 text-center">Total Quantity</div>
+                    <div className="col-span-3 text-center">Rate per Qty (₹)</div>
+                    <div className="col-span-2 text-right">Total Cost (₹)</div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 text-xs sm:text-sm">
+                    {/* Row 1: Labour Loading */}
+                    <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 items-center">
+                      <div className="col-span-4 font-bold text-slate-800">Labour Loading</div>
+                      <div className="col-span-3">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={labourLoadingQty}
+                          onChange={(e) => setLabourLoadingQty(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-center font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-3 relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate"
+                          value={labourLoadingRate}
+                          onChange={(e) => setLabourLoadingRate(e.target.value)}
+                          className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-slate-200 text-right font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right font-bold text-slate-800 tabular-nums">
+                        {formatCurrency(lLoadingAmt)}
+                      </div>
+                    </div>
+
+                    {/* Row 2: Labour Unloading */}
+                    <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 items-center">
+                      <div className="col-span-4 font-bold text-slate-800">Labour Unloading</div>
+                      <div className="col-span-3">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={labourUnloadingQty}
+                          onChange={(e) => setLabourUnloadingQty(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-center font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-3 relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate"
+                          value={labourUnloadingRate}
+                          onChange={(e) => setLabourUnloadingRate(e.target.value)}
+                          className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-slate-200 text-right font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right font-bold text-slate-800 tabular-nums">
+                        {formatCurrency(lUnloadingAmt)}
+                      </div>
+                    </div>
+
+                    {/* Row 3: Labour Extra Load */}
+                    <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 items-center">
+                      <div className="col-span-4 font-bold text-slate-800">Labour Extra Load</div>
+                      <div className="col-span-3">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={labourExtraLoadQty}
+                          onChange={(e) => setLabourExtraLoadQty(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-center font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-3 relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate"
+                          value={labourExtraLoadRate}
+                          onChange={(e) => setLabourExtraLoadRate(e.target.value)}
+                          className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-slate-200 text-right font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right font-bold text-slate-800 tabular-nums">
+                        {formatCurrency(lExtraAmt)}
+                      </div>
+                    </div>
+
+                    {/* Row 4: Staff & Stock Charges */}
+                    <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 items-center">
+                      <div className="col-span-4 font-bold text-slate-800">Staff &amp; Stock Charges</div>
+                      <div className="col-span-3">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={staffStockQty}
+                          onChange={(e) => setStaffStockQty(e.target.value)}
+                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 text-center font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-3 relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate"
+                          value={staffStockRate}
+                          onChange={(e) => setStaffStockRate(e.target.value)}
+                          className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-slate-200 text-right font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right font-bold text-slate-800 tabular-nums">
+                        {formatCurrency(staffStockAmt)}
+                      </div>
+                    </div>
+
+                    {/* Row 5: Transport Charge (Aligned Inside Same Table) */}
+                    <div className="grid grid-cols-12 gap-2 px-3.5 py-2.5 items-center bg-slate-50/40">
+                      <div className="col-span-4 font-bold text-slate-800">Transport Charge</div>
+                      <div className="col-span-3 flex justify-center">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-slate-100 text-slate-500 text-[11px] font-semibold">
+                          Flat
+                        </span>
+                      </div>
+                      <div className="col-span-3 relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">
+                          ₹
+                        </span>
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="0.00"
+                          value={transportCharge}
+                          onChange={(e) => setTransportCharge(e.target.value)}
+                          className="w-full h-9 pl-6 pr-2.5 rounded-lg border border-slate-200 bg-white text-right font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="col-span-2 text-right font-bold text-slate-800 tabular-nums">
+                        {formatCurrency(tCharge)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mobile 5-Row Charge Cards */}
+                <div className="sm:hidden space-y-2.5">
+                  {[
+                    {
+                      label: "Labour Loading",
+                      qty: labourLoadingQty,
+                      setQty: setLabourLoadingQty,
+                      rate: labourLoadingRate,
+                      setRate: setLabourLoadingRate,
+                      amt: lLoadingAmt,
+                    },
+                    {
+                      label: "Labour Unloading",
+                      qty: labourUnloadingQty,
+                      setQty: setLabourUnloadingQty,
+                      rate: labourUnloadingRate,
+                      setRate: setLabourUnloadingRate,
+                      amt: lUnloadingAmt,
+                    },
+                    {
+                      label: "Labour Extra Load",
+                      qty: labourExtraLoadQty,
+                      setQty: setLabourExtraLoadQty,
+                      rate: labourExtraLoadRate,
+                      setRate: setLabourExtraLoadRate,
+                      amt: lExtraAmt,
+                    },
+                    {
+                      label: "Staff & Stock Charges",
+                      qty: staffStockQty,
+                      setQty: setStaffStockQty,
+                      rate: staffStockRate,
+                      setRate: setStaffStockRate,
+                      amt: staffStockAmt,
+                    },
+                  ].map((r) => (
+                    <div key={r.label} className="p-3 rounded-xl border border-slate-200 space-y-2">
+                      <div className="flex justify-between text-xs font-bold text-slate-800">
+                        <span>{r.label}</span>
+                        <span>{formatCurrency(r.amt)}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Qty"
+                          value={r.qty}
+                          onChange={(e) => r.setQty(e.target.value)}
+                          className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold"
+                        />
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          placeholder="Rate ₹"
+                          value={r.rate}
+                          onChange={(e) => r.setRate(e.target.value)}
+                          className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-right"
+                        />
                       </div>
                     </div>
                   ))}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Transport Deduction / Credit (₹)
-                    </label>
+                  <div className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+                    <span className="text-xs font-bold text-slate-800">Transport Charge (Flat)</span>
                     <input
                       type="number"
                       step="any"
                       min="0"
                       placeholder="0.00"
-                      value={transportCost}
-                      onChange={(e) => setTransportCost(e.target.value)}
-                      className="w-full h-9 px-3 text-xs rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Return Reason / Notes
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Leftover bags returned / Damaged items"
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      className="w-full h-9 px-3 text-xs rounded-lg border border-slate-200 bg-slate-50/60 focus:bg-white"
+                      value={transportCharge}
+                      onChange={(e) => setTransportCharge(e.target.value)}
+                      className="w-32 h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-right"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* RIGHT SIDE: Summary + Submit */}
-              <div className="lg:col-span-5 rounded-xl bg-rose-50/50 border border-rose-200/80 p-4 space-y-3">
-                {!selectedCustomerId && (
-                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-semibold">
-                    Select a customer to enable posting return credit
-                  </div>
-                )}
+              {/* Return Reason / Remarks */}
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                  Return Reason / Condition Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Damaged material returned, Excess quantity sent back, Customer exchange..."
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm text-slate-800 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
 
-                <dl className="space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Returned Items Subtotal:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">
+            {/* Right (5 cols): Credit Note Summary Panel */}
+            <div className="lg:col-span-5 bg-slate-50/70 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
+              {!selectedCustomer && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Select customer above to enable posting</span>
+                </div>
+              )}
+
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-bold text-slate-800">Sum of All 9 Categories</span>
+                  <span className="font-extrabold text-slate-900 tabular-nums">
+                    {formatCurrency(categoriesSubtotal)}
+                  </span>
+                </div>
+
+                {/* Breakdown lines */}
+                <div className="pt-2 border-t border-slate-100 space-y-1 text-xs text-slate-500">
+                  <div className="flex justify-between">
+                    <span>Returned Goods Total (All Categories):</span>
+                    <span className="font-semibold text-slate-700">
                       {formatCurrency(goodsSubtotal)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Return Labour Charges:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">
-                      {formatCurrency(labourVal)}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-600 font-medium">Transport Charge:</dt>
-                    <dd className="font-bold text-slate-900 font-mono">
-                      {formatCurrency(transportVal)}
-                    </dd>
-                  </div>
-                </dl>
-
-                <div className="pt-2.5 border-t border-rose-200/80 space-y-0.5">
-                  <div className="text-[11px] font-extrabold text-rose-700 uppercase tracking-wider">
-                    Total Sales Return Credit
-                  </div>
-                  <div className="text-2xl font-black text-rose-800 font-mono tracking-tight">
-                    −{formatCurrency(grandTotal)}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <Link
-                    href="/returns"
-                    className="px-4 py-2.5 border border-slate-200 bg-white rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 text-center"
-                  >
-                    Cancel
-                  </Link>
-                  <button
-                    type="submit"
-                    disabled={!selectedCustomerId || grandTotal <= 0 || goodsSubtotal <= 0}
-                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-sm transition-colors"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>
-                      {editingReturn ? "Update Sales Return" : "Post Return & Credit Ledger"}
                     </span>
-                  </button>
+                  </div>
+                  {totalLabourAmount > 0 && (
+                    <div className="flex justify-between">
+                      <span>Labour Charges (Load/Unload/Extra):</span>
+                      <span className="font-semibold text-slate-700">
+                        {formatCurrency(totalLabourAmount)}
+                      </span>
+                    </div>
+                  )}
+                  {staffStockAmt > 0 && (
+                    <div className="flex justify-between">
+                      <span>Staff &amp; Stock Charges:</span>
+                      <span className="font-semibold text-slate-700">
+                        {formatCurrency(staffStockAmt)}
+                      </span>
+                    </div>
+                  )}
+                  {tCharge > 0 && (
+                    <div className="flex justify-between">
+                      <span>Transport Charges:</span>
+                      <span className="font-semibold text-slate-700">
+                        {formatCurrency(tCharge)}
+                      </span>
+                    </div>
+                  )}
                 </div>
+              </div>
+
+              <div className="space-y-1.5 text-xs sm:text-sm px-1">
+                <div className="flex justify-between text-slate-600">
+                  <span>Grand Total (Before Round Off):</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    {formatCurrency(grandTotalBeforeRoundOff)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <span>Round Off Amount:</span>
+                    <input
+                      type="checkbox"
+                      checked={enableRoundOff}
+                      onChange={(e) => setEnableRoundOff(e.target.checked)}
+                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-[11px] font-bold text-blue-600">Auto ₹1</span>
+                  </label>
+                  <span className="font-mono font-bold text-slate-900">
+                    {roundOffAmount >= 0 ? "+" : ""}
+                    {roundOffAmount.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200">
+                <div className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
+                  Total Sales Return Credit (Ledger −)
+                </div>
+                <div className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tabular-nums mt-0.5">
+                  −{formatCurrency(grandTotal)}
+                </div>
+                {selectedCustomer && grandTotal > 0 && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Updated Ledger After Credit:{" "}
+                    <strong className="text-slate-800">
+                      {formatCurrency(
+                        Math.abs(
+                          selectedCustomer.current_balance -
+                            grandTotal +
+                            (editingReturn &&
+                            editingReturn.status !== "rejected" &&
+                            editingReturn.status !== "voided"
+                              ? Number(editingReturn.amount) || 0
+                              : 0)
+                        )
+                      )}
+                    </strong>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 pt-2">
+                <Link
+                  href="/returns"
+                  className="px-4 py-2.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs sm:text-sm rounded-xl transition-colors"
+                >
+                  Cancel
+                </Link>
+                <button
+                  type="submit"
+                  disabled={isSubmitting || !selectedCustomer}
+                  className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm transition-colors cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Check className="w-4 h-4" />
+                  {isSubmitting
+                    ? "Saving to Supabase..."
+                    : editingReturn
+                      ? "Update Return & Sync"
+                      : "Post Return & Credit Ledger"}
+                </button>
               </div>
             </div>
           </div>
-        </form>
-      )}
+        </div>
 
-      {/* Quick Create Party Modal */}
+        {/* SECTION 5: CEMENT STOCK SUMMARY (Strictly for Cement Return) */}
+        {category === "cement" && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    Cement Stock Summary (Post-Return Position)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Opening Stock + Total Purchase − Net Sales (incl. this Return) = Closing Stock
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setCementStockScope("active")}
+                  className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                    cementStockScope === "active"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  All Active Brands
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCementStockScope("bill")}
+                  className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                    cementStockScope === "bill"
+                      ? "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  In This Return Only
+                </button>
+              </div>
+            </div>
+
+            {/* 4 KPI Boxes */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                <div className="text-[11px] font-bold text-indigo-700 uppercase">Opening Stock</div>
+                <div className="text-xl font-extrabold text-slate-900 mt-1">
+                  {cementStockChartData.totals.openingStock}{" "}
+                  <span className="text-xs font-bold text-slate-500">Bags</span>
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100">
+                <div className="text-[11px] font-bold text-blue-700 uppercase">+ Total Purchase</div>
+                <div className="text-xl font-extrabold text-slate-900 mt-1">
+                  {cementStockChartData.totals.totalPurchase}{" "}
+                  <span className="text-xs font-bold text-blue-600">Bags</span>
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-100">
+                <div className="text-[11px] font-bold text-amber-800 uppercase">
+                  − Net Sales (After Return)
+                </div>
+                <div className="text-xl font-extrabold text-slate-900 mt-1">
+                  {cementStockChartData.totals.totalSales}{" "}
+                  <span className="text-xs font-bold text-amber-700">Bags</span>
+                </div>
+              </div>
+              <div
+                className={`p-3.5 rounded-xl border ${
+                  cementStockChartData.totals.closingStock < 0
+                    ? "bg-rose-50/70 border-rose-200"
+                    : "bg-emerald-50/70 border-emerald-200"
+                }`}
+              >
+                <div
+                  className={`text-[11px] font-bold uppercase ${
+                    cementStockChartData.totals.closingStock < 0
+                      ? "text-rose-700"
+                      : "text-emerald-800"
+                  }`}
+                >
+                  = Closing Stock
+                </div>
+                <div
+                  className={`text-xl font-extrabold mt-1 ${
+                    cementStockChartData.totals.closingStock < 0
+                      ? "text-rose-700"
+                      : "text-emerald-900"
+                  }`}
+                >
+                  {cementStockChartData.totals.closingStock}{" "}
+                  <span className="text-xs font-bold">Bags</span>
+                </div>
+              </div>
+            </div>
+
+            {cementStockChartData.rows.length > 0 ? (
+              <>
+                <div className="h-72 w-full border border-slate-100 rounded-xl p-2">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={cementStockChartData.rows}
+                      margin={{ top: 10, right: 16, left: 0, bottom: 10 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                      <XAxis
+                        dataKey="brand"
+                        tick={{ fontSize: 11, fontWeight: 700, fill: "#334155" }}
+                        interval={0}
+                        angle={isMobile || cementStockChartData.rows.length >= 5 ? -22 : 0}
+                        textAnchor={
+                          isMobile || cementStockChartData.rows.length >= 5 ? "end" : "middle"
+                        }
+                        height={isMobile || cementStockChartData.rows.length >= 5 ? 58 : 30}
+                      />
+                      <YAxis tick={{ fontSize: 11, fill: "#64748B" }} />
+                      <Tooltip />
+                      <Legend wrapperStyle={{ fontSize: "12px", fontWeight: 600 }} />
+                      <Bar dataKey="openingStock" name="Opening Stock" fill="#6366F1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="totalPurchase" name="Total Purchase" fill="#2563EB" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="totalSales" name="Net Sales" fill="#F59E0B" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="closingStock" name="Closing Stock" fill="#059669" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                {/* Brand Formula Table */}
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 font-bold text-slate-600 uppercase">
+                        <th className="py-2 px-3">Brand</th>
+                        <th className="py-2 px-3 text-right">Opening</th>
+                        <th className="py-2 px-3 text-right">+ Purchase</th>
+                        <th className="py-2 px-3 text-right">This Return</th>
+                        <th className="py-2 px-3 text-right">− Net Sales</th>
+                        <th className="py-2 px-3 text-right">= Closing Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {cementStockChartData.rows.map((r) => (
+                        <tr key={r.key} className={r.inBill ? "bg-emerald-50/40 font-semibold" : ""}>
+                          <td className="py-2 px-3 font-bold text-slate-900">{r.brand}</td>
+                          <td className="py-2 px-3 text-right tabular-nums">{r.openingStock}</td>
+                          <td className="py-2 px-3 text-right tabular-nums text-blue-700">
+                            {r.totalPurchase}
+                          </td>
+                          <td className="py-2 px-3 text-right tabular-nums text-emerald-700 font-bold">
+                            {r.currentReturnBags > 0 ? `+${r.currentReturnBags}` : "0"}
+                          </td>
+                          <td className="py-2 px-3 text-right tabular-nums text-amber-700">
+                            {r.totalSales}
+                          </td>
+                          <td
+                            className={`py-2 px-3 text-right tabular-nums font-extrabold ${
+                              r.closingStock < 0 ? "text-rose-600" : "text-emerald-700"
+                            }`}
+                          >
+                            {r.closingStock} Bags
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <div className="p-6 text-center text-xs text-slate-500">
+                No cement brand stock data available for the selected scope.
+              </div>
+            )}
+          </div>
+        )}
+      </form>
+
+      {/* QUICK ADD CUSTOMER MODAL */}
       {showAddCustomerModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 text-base">Quick Add Customer / Party</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-slate-900">Quick Register Customer / Party</h3>
               <button
                 type="button"
                 onClick={() => setShowAddCustomerModal(false)}
-                className="text-slate-400 hover:text-slate-600"
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleCreateQuickCustomer} className="space-y-3 text-xs">
+            <form onSubmit={handleCreateQuickCustomer} className="space-y-4 text-sm">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Customer / Party Name *
-                </label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Party Name *</label>
                 <input
                   type="text"
                   required
+                  autoFocus
+                  placeholder="Enter full party or customer name"
                   value={newCustomerName}
                   onChange={(e) => setNewCustomerName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    <Phone className="w-3 h-3 inline mr-1" />Phone
-                  </label>
-                  <input
-                    type="text"
-                    value={newCustomerPhone}
-                    onChange={(e) => setNewCustomerPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Opening Balance (₹)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={newCustomerOpeningBalance}
-                    onChange={(e) => setNewCustomerOpeningBalance(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200"
-                  />
-                </div>
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  <MapPin className="w-3 h-3 inline mr-1" />Address
-                </label>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Phone Number</label>
                 <input
-                  type="text"
-                  value={newCustomerAddress}
-                  onChange={(e) => setNewCustomerAddress(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200"
+                  type="tel"
+                  placeholder="Optional phone"
+                  value={newCustomerPhone}
+                  onChange={(e) => setNewCustomerPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Address / Site</label>
+                <input
+                  type="text"
+                  placeholder="Village / Town / Work site"
+                  value={newCustomerAddress}
+                  onChange={(e) => setNewCustomerAddress(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <OpeningBalanceField
+                amount={newCustomerBalance}
+                balanceType={newCustomerBalanceType}
+                onAmountChange={setNewCustomerBalance}
+                onBalanceTypeChange={setNewCustomerBalanceType}
+              />
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAddCustomerModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 font-semibold"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer"
                 >
                   Create &amp; Select
                 </button>
@@ -1689,6 +3634,24 @@ export default function CreateSalesReturnPage() {
           </div>
         </div>
       )}
+
+      {/* Admin Master Catalog Modals */}
+      <CementBrandManagerModal
+        isOpen={showCementManagerModal}
+        onClose={() => {
+          setShowCementManagerModal(false);
+          refreshMasterCatalogs();
+        }}
+        onBrandCreated={refreshMasterCatalogs}
+      />
+      <RodSizeManagerModal
+        isOpen={showRodManagerModal}
+        onClose={() => {
+          setShowRodManagerModal(false);
+          refreshMasterCatalogs();
+        }}
+        onSizeCreated={refreshMasterCatalogs}
+      />
     </div>
   );
 }

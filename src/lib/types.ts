@@ -307,9 +307,14 @@ export interface SalesReturn {
   return_date: string | null;
   item_type: string;
   subtotal?: number;
+  categories_subtotal?: number;
   labour_amount?: number;
+  staff_stock_amount?: number;
   labour_details?: Bill['labour_details'];
   transport_amount?: number;
+  grand_total_before_round_off?: number;
+  round_off_amount?: number;
+  final_invoice_total?: number;
   amount: number | null; // Missing amounts stored as null
   items?: BillItem[];
   cement_details?: Bill['cement_details'];
